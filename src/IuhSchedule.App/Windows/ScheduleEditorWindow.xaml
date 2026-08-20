@@ -1,0 +1,42 @@
+<Window x:Class="IuhSchedule.App.Windows.ScheduleEditorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Thêm lịch" Width="620" Height="720" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Grid Margin="24">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <StackPanel>
+            <TextBlock x:Name="HeadingText" Text="Thêm lịch thủ công" FontSize="23" FontWeight="SemiBold"/>
+            <TextBlock Text="Lịch nhập tay được giữ nguyên khi bạn nhập lại PDF." Foreground="{StaticResource MutedBrush}" Margin="0,5,0,18"/>
+        </StackPanel>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <Grid Margin="0,0,8,0">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <StackPanel Grid.ColumnSpan="3"><TextBlock Text="Tên môn học *" Margin="0,0,0,5"/><TextBox x:Name="CourseNameText"/></StackPanel>
+                <StackPanel Grid.Row="1" Margin="0,12,0,0"><TextBlock Text="Mã môn / LHP" Margin="0,0,0,5"/><TextBox x:Name="CourseCodeText"/></StackPanel>
+                <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,12,0,0"><TextBlock Text="Loại lịch *" Margin="0,0,0,5"/><ComboBox x:Name="TypeCombo" DisplayMemberPath="Name"/></StackPanel>
+                <StackPanel Grid.Row="2" Margin="0,12,0,0"><TextBlock Text="Ngày *" Margin="0,0,0,5"/><DatePicker x:Name="DatePicker"/></StackPanel>
+                <StackPanel Grid.Row="2" Grid.Column="2" Margin="0,12,0,0"><TextBlock Text="Nhắc trước" Margin="0,0,0,5"/><ComboBox x:Name="ReminderCombo" DisplayMemberPath="Name"/></StackPanel>
+                <StackPanel Grid.Row="3" Margin="0,12,0,0"><TextBlock Text="Tiết bắt đầu *" Margin="0,0,0,5"/><ComboBox x:Name="FirstPeriodCombo"/></StackPanel>
+                <StackPanel Grid.Row="3" Grid.Column="2" Margin="0,12,0,0"><TextBlock Text="Tiết kết thúc *" Margin="0,0,0,5"/><ComboBox x:Name="LastPeriodCombo"/></StackPanel>
+                <StackPanel Grid.Row="4" Margin="0,12,0,0"><TextBlock Text="Phòng / link học" Margin="0,0,0,5"/><TextBox x:Name="RoomText"/></StackPanel>
+                <StackPanel Grid.Row="4" Grid.Column="2" Margin="0,12,0,0"><TextBlock Text="Giảng viên" Margin="0,0,0,5"/><TextBox x:Name="LecturerText"/></StackPanel>
+                <StackPanel Grid.Row="5" Margin="0,12,0,0"><TextBlock Text="Nhóm" Margin="0,0,0,5"/><TextBox x:Name="GroupText"/></StackPanel>
+                <StackPanel Grid.Row="5" Grid.Column="2" Margin="0,12,0,0"><TextBlock Text="Mã lớp" Margin="0,0,0,5"/><TextBox x:Name="ClassCodeText"/></StackPanel>
+                <StackPanel Grid.Row="6" Grid.ColumnSpan="3" Margin="0,14,0,0">
+                    <CheckBox x:Name="RepeatWeeklyCheck" Content="Lặp lại mỗi tuần" Checked="RepeatWeeklyCheck_OnChanged" Unchecked="RepeatWeeklyCheck_OnChanged"/>
+                    <StackPanel x:Name="RepeatUntilPanel" Visibility="Collapsed" Margin="24,8,0,0"><TextBlock Text="Lặp đến ngày" Margin="0,0,0,5"/><DatePicker x:Name="RepeatUntilPicker" Width="240" HorizontalAlignment="Left"/></StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Row="7" Grid.ColumnSpan="3" Margin="0,12,0,0"><TextBlock Text="Ghi chú" Margin="0,0,0,5"/><TextBox x:Name="NotesText" Height="70" AcceptsReturn="True" TextWrapping="Wrap"/></StackPanel>
+            </Grid>
+        </ScrollViewer>
+        <Grid Grid.Row="2" Margin="0,18,0,0">
+            <Button x:Name="DeleteButton" Content="Xóa lịch" HorizontalAlignment="Left" Visibility="Collapsed" Click="DeleteButton_OnClick"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button Content="Hủy" IsCancel="True" Margin="0,0,8,0"/><Button Content="Lưu lịch" Style="{StaticResource PrimaryButton}" Click="SaveButton_OnClick"/></StackPanel>
+        </Grid>
+    </Grid>
+</Window>

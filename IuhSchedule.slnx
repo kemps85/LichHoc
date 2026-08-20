@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/IuhSchedule.App/IuhSchedule.App.csproj" />
+    <Project Path="src/IuhSchedule.Core/IuhSchedule.Core.csproj" />
+    <Project Path="src/IuhSchedule.Infrastructure/IuhSchedule.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/IuhSchedule.Tests/IuhSchedule.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/IuhSchedule.Cli/IuhSchedule.Cli.csproj" />
+  </Folder>
+</Solution>

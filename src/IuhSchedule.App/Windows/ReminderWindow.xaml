@@ -1,0 +1,24 @@
+<Window x:Class="IuhSchedule.App.Windows.ReminderWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Nhắc lịch IUH" Width="520" MinHeight="360" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen" Topmost="True" ShowInTaskbar="True">
+    <Grid Background="#F4F8FE">
+        <Border Margin="20" Background="White" BorderBrush="#CFE0F4" BorderThickness="1" CornerRadius="16" Padding="24">
+            <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <StackPanel Orientation="Horizontal">
+                    <Border Width="48" Height="48" CornerRadius="14" Background="#1769D2"><TextBlock Text="◷" FontSize="25" Foreground="White" VerticalAlignment="Center" HorizontalAlignment="Center"/></Border>
+                    <StackPanel Margin="12,1,0,0"><TextBlock Text="Sắp đến giờ rồi" Foreground="#1769D2" FontWeight="SemiBold"/><TextBlock x:Name="CourseNameText" Text="Kiểm tra thông báo" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="380" MaxHeight="56"/></StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Row="1" Margin="0,22,0,0">
+                    <TextBlock x:Name="TimeText" FontSize="17" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="RoomText" Margin="0,9,0,0" FontSize="14"/>
+                    <TextBlock x:Name="TypeText" Margin="0,6,0,0" Foreground="{StaticResource MutedBrush}"/>
+                    <TextBlock Text="Thông báo này do Windows Task Scheduler mở, nên app không cần chạy sẵn." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,16,0,0"/>
+                </StackPanel>
+                <Button Grid.Row="2" Content="Đã biết" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Right" Width="110" Margin="0,24,0,0" IsDefault="True" Click="CloseButton_OnClick"/>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

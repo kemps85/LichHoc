@@ -1,0 +1,324 @@
+<Window x:Class="IuhSchedule.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="IUH Schedule" Height="820" Width="1440" MinHeight="680" MinWidth="1080"
+        WindowStartupLocation="CenterScreen" Background="Transparent" Icon="{StaticResource AppIcon}"
+        Closing="MainWindow_OnClosing">
+    <Grid x:Name="RootGrid" AllowDrop="True" DragOver="RootGrid_OnDragOver" Drop="RootGrid_OnDrop" DragLeave="RootGrid_OnDragLeave">
+        <Grid.Background>
+            <SolidColorBrush x:Name="RootBackgroundBrush" Color="#F3F6FA"/>
+        </Grid.Background>
+        <Border x:Name="BackgroundVisual" Panel.ZIndex="0" Background="#F7F8FC"/>
+        <Canvas x:Name="BackgroundDecorationCanvas" Panel.ZIndex="1" IsHitTestVisible="False"/>
+        <Border x:Name="BackgroundOverlay" Panel.ZIndex="2" Background="Transparent" IsHitTestVisible="False"/>
+        <Grid x:Name="InterfaceGrid" Panel.ZIndex="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="SidebarColumn" Width="226"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition x:Name="InspectorColumn" Width="0"/>
+            </Grid.ColumnDefinitions>
+            <Border x:Name="SidebarSurface" Grid.Column="0" Panel.ZIndex="35" HorizontalAlignment="Left" Background="#FAFFFFFF"
+                    BorderBrush="#DDE5EF" BorderThickness="0,0,1,0" Padding="16,18">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top">
+                        <Grid Margin="4,0,4,24">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Border Width="38" Height="38" CornerRadius="11" Background="#1769D2">
+                                <Image Source="{StaticResource AppIcon}" Stretch="Uniform" Margin="5"/>
+                            </Border>
+                            <StackPanel x:Name="BrandText" Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="IUH Schedule" FontWeight="SemiBold" FontSize="16"/>
+                                <TextBlock Text="Lịch học offline" Foreground="{StaticResource MutedBrush}" FontSize="11"/>
+                            </StackPanel>
+                        </Grid>
+                        <Button x:Name="WeekNavButton" Style="{StaticResource NavButton}" Background="{StaticResource AccentBrush}" Foreground="White" Click="WeekNavButton_OnClick">
+                            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource VectorNavIcon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M4,2 H18 A2,2 0 0 1 20,4 V19 A2,2 0 0 1 18,21 H4 A2,2 0 0 1 2,19 V4 A2,2 0 0 1 4,2 Z M2,7 H20 M6,0 V5 M16,0 V5 M6,11 H9 M12,11 H15 M6,16 H9"/><TextBlock x:Name="WeekNavText" Text="Lịch theo tuần"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource NavButton}" Click="ImportPdfButton_OnClick">
+                            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource VectorNavIcon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M12,2 V14 M7,9 L12,14 L17,9 M4,18 H20 V22 H4 Z"/><TextBlock x:Name="ImportNavText" Text="Nhập PDF"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource NavButton}" Click="AddEventButton_OnClick">
+                            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource VectorNavIcon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M12,3 V21 M3,12 H21"/><TextBlock x:Name="AddNavText" Text="Thêm lịch thủ công"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource NavButton}" Click="HistoryButton_OnClick">
+                            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource VectorNavIcon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M5,8 A8,8 0 1 1 7,18 M5,8 V3 M5,8 H10"/><TextBlock x:Name="HistoryNavText" Text="Phiên bản &amp; hoàn tác"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource NavButton}" Click="ReminderButton_OnClick">
+                            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource VectorNavIcon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M6,17 H18 L17,15 V10 A5,5 0 0 0 7,10 V15 Z M10,20 H14"/><TextBlock x:Name="ReminderNavText" Text="Nhắc lịch Windows"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource NavButton}" Click="SelfTestButton_OnClick">
+                            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource VectorNavIcon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M4,18 V12 M10,18 V7 M16,18 V3 M22,18 H2"/><TextBlock x:Name="SelfTestNavText" Text="Kiểm tra hiệu năng"/></StackPanel>
+                        </Button>
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Bottom">
+                        <Border Background="#EEF5FE" CornerRadius="10" Padding="10" Margin="0,0,0,10">
+                            <StackPanel x:Name="OfflineInfo">
+                                <TextBlock Text="● Hoạt động offline" Foreground="#18794E" FontWeight="SemiBold"/>
+                                <TextBlock Text="Dữ liệu chỉ lưu trên máy này" Foreground="{StaticResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </Border>
+                        <Button Style="{StaticResource NavButton}" Click="CustomizeButton_OnClick">
+                            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource VectorNavIcon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M12,2 L14,7 L19,5 L17,10 L22,12 L17,14 L19,19 L14,17 L12,22 L10,17 L5,19 L7,14 L2,12 L7,10 L5,5 L10,7 Z"/><TextBlock x:Name="CustomizeNavText" Text="Tùy chỉnh giao diện"/></StackPanel>
+                        </Button>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border x:Name="AutoHideHotspot" Grid.Column="0" Grid.ColumnSpan="2" Width="14" HorizontalAlignment="Left"
+                    Background="Transparent" Panel.ZIndex="30" Visibility="Collapsed"
+                    MouseEnter="AutoHideHotspot_OnMouseEnter"/>
+            <Grid x:Name="ScheduleWorkspace" Grid.Column="1" ClipToBounds="True" Background="Transparent"
+                  AllowDrop="True" Drop="RootGrid_OnDrop" DragOver="RootGrid_OnDragOver"
+                  SizeChanged="ScheduleWorkspace_OnSizeChanged">
+                <Canvas x:Name="BehindDecorationCanvas" Panel.ZIndex="0" IsHitTestVisible="False"/>
+                <Grid Margin="20,16,20,20" Panel.ZIndex="10">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="30"/></Grid.RowDefinitions>
+                <Grid Grid.Row="0" x:Name="ScheduleHeader">
+                    <Grid.RowDefinitions><RowDefinition Height="62"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Lịch học theo tuần" FontSize="23" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="WeekRangeText" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Click="PreviousWeekButton_OnClick" Padding="13,5" Margin="0,0,6,0" ToolTip="Tuần trước">
+                            <Path Width="14" Height="14" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" Data="M14,3 L6,12 L14,21"/>
+                        </Button>
+                        <Button Click="TodayButton_OnClick" Content="Hôm nay" Margin="0,0,6,0"/>
+                        <Button Click="NextWeekButton_OnClick" Padding="13,5" Margin="0,0,12,0" ToolTip="Tuần sau">
+                            <Path Width="14" Height="14" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" Data="M10,3 L18,12 L10,21"/>
+                        </Button>
+                        <Border Background="#F1F6FD" BorderBrush="#D3E0F1" BorderThickness="1" CornerRadius="9" Padding="4,3" Margin="0,0,8,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="Thu phóng" Foreground="{StaticResource MutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="4,0,3,0"/>
+                                <Button x:Name="CalendarZoomOutButton" Content="−" Padding="8,2" MinWidth="28" Click="CalendarZoomOutButton_OnClick" ToolTip="Thu nhỏ thời khóa biểu"/>
+                                <Button x:Name="CalendarZoomResetButton" Content="100%" Padding="7,2" MinWidth="52" Click="CalendarZoomResetButton_OnClick" ToolTip="Đặt lại thu phóng thời khóa biểu"/>
+                                <Button x:Name="CalendarZoomInButton" Content="+" Padding="8,2" MinWidth="28" Click="CalendarZoomInButton_OnClick" ToolTip="Phóng to thời khóa biểu"/>
+                            </StackPanel>
+                        </Border>
+                        <Button Click="ImportPdfButton_OnClick" Content="Nhập PDF" Margin="0,0,7,0"/>
+                        <Button Style="{StaticResource PrimaryButton}" Click="AddEventButton_OnClick">
+                            <StackPanel Orientation="Horizontal"><Path Width="14" Height="14" Stretch="Uniform" Stroke="White" StrokeThickness="1.8" Data="M7,0 V14 M0,7 H14" Margin="0,0,7,0"/><TextBlock Text="Thêm lịch"/></StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+                <Border x:Name="ThemeEditToolbar" Grid.Row="1" HorizontalAlignment="Center" Margin="0,0,0,8"
+                        Background="#EFFFFFFF" BorderBrush="#BFD1EE" BorderThickness="1" CornerRadius="12" Padding="8,6"
+                        Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="Thêm ảnh" Click="AddDecorationButton_OnClick" Margin="0,0,6,0"/>
+                        <Button Content="Hoàn tác" Click="UndoThemeButton_OnClick" Margin="0,0,6,0"/>
+                        <Button Content="Làm lại" Click="RedoThemeButton_OnClick" Margin="0,0,6,0"/>
+                        <Button Content="Xem trước" Click="PreviewThemeButton_OnClick"/>
+                    </StackPanel>
+                </Border>
+                </Grid>
+                <Border x:Name="CalendarSurface" Grid.Row="1" Background="#FAFFFFFF" CornerRadius="14"
+                        BorderBrush="#DCE4EF" BorderThickness="1" ClipToBounds="True">
+                    <Grid>
+                        <Grid.RowDefinitions><RowDefinition Height="66"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <ScrollViewer Grid.Row="0" x:Name="CalendarHeaderScrollViewer" HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollBarVisibility="Disabled" AllowDrop="True"
+                                      DragOver="CalendarScrollViewer_OnDragOver" Drop="CalendarScrollViewer_OnDrop"
+                                      ScrollChanged="CalendarScrollViewer_OnScrollChanged">
+                            <Grid x:Name="CalendarHeaderZoomHost" HorizontalAlignment="Left" VerticalAlignment="Top">
+                                <Grid x:Name="CalendarHeaderGrid" Background="#EEF5FC"/>
+                            </Grid>
+                        </ScrollViewer>
+                        <ScrollViewer Grid.Row="1" x:Name="CalendarScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                      AllowDrop="True" PreviewMouseWheel="CalendarScrollViewer_OnPreviewMouseWheel"
+                                      DragOver="CalendarScrollViewer_OnDragOver" Drop="CalendarScrollViewer_OnDrop"
+                                      ScrollChanged="CalendarScrollViewer_OnScrollChanged">
+                            <Grid x:Name="CalendarZoomHost" HorizontalAlignment="Left" VerticalAlignment="Top">
+                                <Canvas x:Name="CalendarBehindDecorationCanvas" Panel.ZIndex="0" IsHitTestVisible="False" Background="Transparent"/>
+                                <Canvas x:Name="CalendarCanvas" Panel.ZIndex="10" Height="940" MinWidth="582" Background="Transparent" SizeChanged="CalendarCanvas_OnSizeChanged"/>
+                                <Canvas x:Name="CalendarAboveDecorationCanvas" Panel.ZIndex="20" IsHitTestVisible="False" Background="Transparent"/>
+                            </Grid>
+                        </ScrollViewer>
+                        <Border x:Name="CalendarDropZoneIndicator" Grid.Row="1" Panel.ZIndex="30" Margin="5"
+                                Background="#160B63CE" BorderBrush="#1769D2" BorderThickness="2" CornerRadius="12"
+                                Visibility="Collapsed" IsHitTestVisible="False">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="Trong lịch" Foreground="#0B4D9F" FontWeight="SemiBold" FontSize="16" HorizontalAlignment="Center"/>
+                                <TextBlock Text="Sticker sẽ neo theo ngày và giờ tại vị trí thả" Foreground="#31506F" FontSize="12" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Border>
+                <Grid Grid.Row="2" Margin="2,8,2,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBlock x:Name="StatusText" Text="Sẵn sàng" Foreground="{StaticResource MutedBrush}" FontSize="12"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <TextBlock Text="■" Foreground="#B8C3D1"/><TextBlock Text=" Học thường   " Foreground="{StaticResource MutedBrush}"/>
+                        <TextBlock Text="■" Foreground="#5BA6EA"/><TextBlock Text=" Online   " Foreground="{StaticResource MutedBrush}"/>
+                        <TextBlock Text="■" Foreground="#55B97A"/><TextBlock Text=" Thực hành   " Foreground="{StaticResource MutedBrush}"/>
+                        <TextBlock Text="■" Foreground="#E6B91E"/><TextBlock Text=" Thi" Foreground="{StaticResource MutedBrush}"/>
+                    </StackPanel>
+                </Grid>
+                </Grid>
+                <Canvas x:Name="AboveDecorationCanvas" Panel.ZIndex="20" IsHitTestVisible="False"/>
+                <Border x:Name="WorkspaceDropZoneIndicator" Panel.ZIndex="35" Margin="12,10,12,10"
+                        Background="#160B63CE" BorderBrush="#4D8EE8" BorderThickness="2" CornerRadius="14"
+                        Visibility="Collapsed" IsHitTestVisible="False">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock Text="Ngoài lịch" Foreground="#0B4D9F" FontWeight="SemiBold" FontSize="16" HorizontalAlignment="Center"/>
+                        <TextBlock Text="Thả vào đây để sticker đứng yên theo khung ứng dụng" Foreground="#31506F" FontSize="12" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+            <Border x:Name="CustomizationInspector" Grid.Column="2" Margin="8,10,10,10"
+                    Panel.ZIndex="40" Background="#F2FFFFFF" BorderBrush="#DDE5EF" BorderThickness="1"
+                    CornerRadius="16" Padding="0" Visibility="Collapsed" Opacity="0" RenderTransformOrigin="0.5,0.5">
+                <Border.RenderTransform>
+                    <TranslateTransform X="20"/>
+                </Border.RenderTransform>
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="18" ShadowDepth="0" Opacity="0.16" Color="#5D7895" RenderingBias="Performance"/>
+                </Border.Effect>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="18,16">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,14">
+                            <TextBlock Text="Tùy chỉnh giao diện" FontSize="18" FontWeight="SemiBold"/>
+                            <Button HorizontalAlignment="Right" Content="Đóng" Padding="8,3" Click="CloseCustomizationButton_OnClick"/>
+                        </Grid>
+                        <TabControl x:Name="CustomizationTabs" Background="Transparent" BorderThickness="0">
+                            <TabControl.Resources>
+                                <Style TargetType="{x:Type TabItem}">
+                                    <Setter Property="Padding" Value="10,6"/>
+                                    <Setter Property="Margin" Value="0,0,4,0"/>
+                                    <Setter Property="Foreground" Value="{StaticResource InkBrush}"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="{x:Type TabItem}">
+                                                <Border x:Name="TabBorder" Background="Transparent" BorderBrush="Transparent"
+                                                        BorderThickness="1" CornerRadius="9" Padding="{TemplateBinding Padding}">
+                                                    <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="TabBorder" Property="Background" Value="#E8F1FD"/>
+                                                        <Setter TargetName="TabBorder" Property="BorderBrush" Value="#C6D9F1"/>
+                                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="TabBorder" Property="Background" Value="#F1F6FD"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </TabControl.Resources>
+                            <TabItem Header="Nền">
+                                <StackPanel Margin="0,14,0,0">
+                                    <TextBlock Text="Nền toàn app" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" FontSize="11"/>
+                                    <TextBlock Text="Kiểu nền" Margin="0,10,0,5"/>
+                                    <ComboBox x:Name="BackgroundKindCombo" SelectionChanged="ThemeControl_OnChanged">
+                                        <ComboBoxItem Content="Màu đơn" Tag="SolidColor"/><ComboBoxItem Content="Gradient" Tag="Gradient"/><ComboBoxItem Content="Ảnh" Tag="Image"/>
+                                    </ComboBox>
+                                    <TextBlock Text="Màu 1 hoặc ảnh nền" Margin="0,10,0,5"/><TextBox x:Name="PrimaryBackgroundText" Text="#F7F8FC" LostFocus="ThemeControl_OnChanged"/>
+                                    <TextBlock Text="Màu 2 của gradient" Margin="0,10,0,5"/><TextBox x:Name="SecondaryBackgroundText" Text="#FFFFFF" LostFocus="ThemeControl_OnChanged"/>
+                                    <Button Content="Chọn ảnh nền" Margin="0,10,0,0" Click="ChooseBackgroundImageButton_OnClick"/>
+                                    <Button x:Name="ClearBackgroundButton" Content="Xóa hình nền" Style="{StaticResource DestructiveButton}" Margin="0,6,0,0" IsEnabled="False" Click="ClearBackgroundButton_OnClick"/>
+                                    <TextBlock Text="Cách phủ ảnh" Margin="0,10,0,5"/>
+                                    <ComboBox x:Name="BackgroundFitCombo" SelectionChanged="BackgroundFitCombo_OnChanged">
+                                        <ComboBoxItem Content="Phủ kín" Tag="Cover"/><ComboBoxItem Content="Vừa khung" Tag="Fit"/><ComboBoxItem Content="Kéo giãn" Tag="Stretch"/><ComboBoxItem Content="Giữ kích thước" Tag="Original"/>
+                                    </ComboBox>
+                                    <TextBlock Text="Làm mờ nền" Margin="0,10,0,5"/><Slider x:Name="BackgroundBlurSlider" Minimum="0" Maximum="30" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="BackgroundBlurSlider_OnValueChanged"/>
+                                    <TextBlock Text="Độ sáng nền" Margin="0,10,0,5"/><Slider x:Name="BackgroundBrightnessSlider" Minimum="0.45" Maximum="1.55" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="BackgroundBrightnessSlider_OnValueChanged"/>
+                                    <TextBlock Text="Lớp phủ sáng hoặc tối" Margin="0,10,0,5"/><Slider x:Name="BackgroundOverlaySlider" Minimum="0" Maximum="0.8" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="BackgroundOverlaySlider_OnValueChanged"/>
+                                    <CheckBox x:Name="UseGlassCheck" Content="Bật hiệu ứng kính" Margin="0,10,0,0" Checked="UseGlassCheck_OnChanged" Unchecked="UseGlassCheck_OnChanged"/>
+                                    <TextBlock x:Name="ContrastWarningText" Text="Cảnh báo tương phản: nền quá sáng, tối hoặc nhiều chi tiết."
+                                               Foreground="#8A4B00" Background="#FFF4DD" Padding="8" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"/>
+                                </StackPanel>
+                            </TabItem>
+                            <TabItem Header="Hình ảnh">
+                                <StackPanel Margin="0,14,0,0">
+                                    <TextBlock Text="Lớp ảnh và sticker" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" FontSize="11"/>
+                                    <CheckBox x:Name="EditDecorationsCheck" Content="Chỉnh trực tiếp trên lịch" Margin="0,10,0,8" Checked="EditDecorationsCheck_OnChanged" Unchecked="EditDecorationsCheck_OnChanged"/>
+                                    <Button Content="Thêm ảnh hoặc sticker" Click="AddDecorationButton_OnClick"/>
+                                    <TextBlock Text="Bấm ảnh hoặc chọn layer để chỉnh. Kéo file vào Trong lịch để neo theo ngày/giờ; kéo ra Ngoài lịch để đứng yên theo khung app."
+                                               TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,8,0,0"/>
+                                    <ListBox x:Name="LayersList" Height="150" Margin="0,10,0,0" SelectionChanged="LayersList_OnSelectionChanged">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="Đã khóa" Foreground="{StaticResource MutedBrush}" FontSize="10">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsLocked}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <StackPanel Margin="0,8,0,0">
+                                        <Button x:Name="EditSelectedDecorationButton" Content="Chỉnh ảnh đã chọn" IsEnabled="False" Click="EditSelectedDecorationButton_OnClick"/>
+                                        <Button x:Name="ReplaceDecorationButton" Content="Thay ảnh" IsEnabled="False" Margin="0,6,0,0" Click="ReplaceDecorationButton_OnClick"/>
+                                        <Button x:Name="DeleteDecorationButton" Content="Xóa ảnh/sticker" Style="{StaticResource DestructiveButton}" IsEnabled="False" Margin="0,6,0,0" Click="DeleteDecorationButton_OnClick"/>
+                                    </StackPanel>
+                                    <TextBlock Text="Vị trí hiển thị" Margin="0,10,0,5"/>
+                                    <ComboBox x:Name="LayerPlacementCombo" SelectionChanged="LayerPlacementCombo_OnChanged">
+                                        <ComboBoxItem Content="Dưới giao diện" Tag="BehindInterface"/><ComboBoxItem Content="Trên giao diện" Tag="AboveInterface"/><ComboBoxItem Content="Nền toàn app" Tag="Background"/>
+                                    </ComboBox>
+                                    <TextBlock Text="Độ mờ ảnh đang chọn" Margin="0,10,0,5"/>
+                                    <Slider x:Name="SelectedLayerOpacitySlider" Minimum="0.1" Maximum="1" Value="1" ValueChanged="SelectedLayerOpacitySlider_OnValueChanged"/>
+                                    <TextBlock Text="Kích thước ảnh đang chọn" Margin="0,10,0,5"/>
+                                    <Slider x:Name="SelectedLayerSizeSlider" Minimum="0.03" Maximum="1" Value="0.2" TickFrequency="0.01" IsSnapToTickEnabled="True" ValueChanged="SelectedLayerSizeSlider_OnValueChanged"/>
+                                    <TextBlock Text="Xoay ảnh đang chọn" Margin="0,10,0,5"/>
+                                    <Slider x:Name="SelectedLayerRotationSlider" Minimum="-180" Maximum="180" Value="0" TickFrequency="15" IsSnapToTickEnabled="True" ValueChanged="SelectedLayerRotationSlider_OnValueChanged"/>
+                                </StackPanel>
+                            </TabItem>
+                            <TabItem Header="Màu sắc">
+                                <StackPanel Margin="0,14,0,0">
+                                    <TextBlock Text="Độ trong từng lớp" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" FontSize="11"/>
+                                    <TextBlock Text="Độ trong khung app" Margin="0,12,0,5"/><Slider x:Name="AppOpacitySlider" Minimum="0.45" Maximum="1" Value="0.94" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="AppOpacitySlider_OnValueChanged"/>
+                                    <TextBlock Text="Độ trong bảng lịch" Margin="0,12,0,5"/><Slider x:Name="CalendarOpacitySlider" Minimum="0.35" Maximum="1" Value="0.74" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="CalendarOpacitySlider_OnValueChanged"/>
+                                    <TextBlock Text="Độ rõ thẻ môn học" Margin="0,12,0,5"/><Slider x:Name="CardOpacitySlider" Minimum="0.45" Maximum="1" Value="0.96" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="CardOpacitySlider_OnValueChanged"/>
+                                    <TextBlock Text="Độ đậm đường kẻ" Margin="0,12,0,5"/><Slider x:Name="GridLineOpacitySlider" Minimum="0.15" Maximum="1" Value="0.55" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="GridLineOpacitySlider_OnValueChanged"/>
+                                    <TextBlock Text="Lớp phủ phía sau lịch" Margin="0,12,0,5"/><Slider x:Name="CalendarOverlayOpacitySlider" Minimum="0" Maximum="0.65" Value="0.06" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="CalendarOverlayOpacitySlider_OnValueChanged"/>
+                                </StackPanel>
+                            </TabItem>
+                            <TabItem Header="Sidebar">
+                                <StackPanel Margin="0,14,0,0">
+                                    <TextBlock Text="Bố cục sidebar" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" FontSize="11"/>
+                                    <TextBlock Text="Chế độ hiển thị" Margin="0,12,0,5"/>
+                                    <ComboBox x:Name="SidebarModeCombo" SelectionChanged="SidebarModeCombo_OnChanged">
+                                        <ComboBoxItem Content="Mở rộng" Tag="Expanded"/><ComboBoxItem Content="Chỉ icon" Tag="IconOnly"/>
+                                        <ComboBoxItem Content="Ẩn" Tag="Hidden"/><ComboBoxItem Content="Tự động ẩn" Tag="AutoHide"/>
+                                    </ComboBox>
+                                    <TextBlock Text="Độ trong sidebar" Margin="0,12,0,5"/><Slider x:Name="SidebarOpacitySlider" Minimum="0.45" Maximum="1" Value="0.88" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="SidebarOpacitySlider_OnValueChanged"/>
+                                    <TextBlock Text="Tự động ẩn sẽ nổi lên khi rê chuột sát mép trái cửa sổ." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,12,0,0"/>
+                                </StackPanel>
+                            </TabItem>
+                        </TabControl>
+                        <Separator Margin="0,16,0,12"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Content="Hủy" Click="CancelThemeButton_OnClick" Margin="0,0,5,0"/>
+                            <Button Grid.Column="1" Content="Khôi phục" Click="ResetThemeButton_OnClick" Margin="0,0,5,0"/>
+                            <Button Grid.Column="2" Content="Lưu theme" Style="{StaticResource PrimaryButton}" Click="SaveThemeButton_OnClick"/>
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <Button Content="Xuất theme" Click="ExportThemeButton_OnClick" Margin="0,0,6,0"/>
+                            <Button Content="Nhập theme" Click="ImportThemeButton_OnClick"/>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+        <Border x:Name="BusyOverlay" Panel.ZIndex="100" Background="#660B1730" Visibility="Collapsed">
+            <Border Background="White" CornerRadius="14" Padding="28" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel><ProgressBar IsIndeterminate="True" Width="260" Height="6"/><TextBlock x:Name="BusyText" Text="Đang xử lý PDF…" Margin="0,14,0,0" HorizontalAlignment="Center"/></StackPanel>
+            </Border>
+        </Border>
+    </Grid>
+</Window>
