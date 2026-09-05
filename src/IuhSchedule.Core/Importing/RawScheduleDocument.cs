@@ -16,6 +16,12 @@ public sealed record RawScheduleDocument(
     string Sha256,
     IReadOnlyList<RawDocumentPage> Pages)
 {
+    /// <summary>
+    /// Exact bytes used by the parser, when the extractor provides them.
+    /// Callers can preserve this snapshot without reading a changed source
+    /// file a second time.
+    /// </summary>
+    public byte[]? SnapshotBytes { get; init; }
+
     public string FullText => string.Join(Environment.NewLine, Pages.Select(page => page.Text));
 }
-

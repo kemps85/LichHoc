@@ -17,6 +17,7 @@ using IuhSchedule.Core.Themes;
 using IuhSchedule.Infrastructure.Importing;
 using IuhSchedule.Infrastructure.Pdf;
 using IuhSchedule.Infrastructure.Persistence;
+using IuhSchedule.Infrastructure.Reminders;
 using IuhSchedule.Infrastructure.Themes;
 using Microsoft.Win32;
 using DrawingIcon = System.Drawing.Icon;
@@ -41,6 +42,8 @@ public partial class MainWindow : Window, IDisposable
     private const double CalendarZoomStep = 0.1d;
     private const int DayStartMinutes = 390;
     private const int DayEndMinutes = 1290;
+    private readonly string _dataRoot;
+    private readonly UserDataResourceStore _resources;
     private readonly SqliteScheduleStore _store;
     private readonly ScheduleImportService _importer;
     private IReadOnlyList<ScheduleEvent> _events = [];
@@ -78,17 +81,18 @@ public partial class MainWindow : Window, IDisposable
 
     private readonly record struct CalendarMetrics(double Width, double Height, double DayWidth, double PixelsPerMinute);
     private readonly record struct LayerAnchor(double Day, double Minutes);
+    private readonly record struct EventColumn(int Index, int Count);
 
-    public MainWindow()
+    public MainWindow(string? dataDirectory = null)
     {
         _isApplyingTheme = true;
         InitializeComponent();
         _isApplyingTheme = false;
         _inspectorTranslation = CustomizationInspector.RenderTransform as TranslateTransform;
-        _store = new SqliteScheduleStore(AppStoragePaths.GetDefaultDatabasePath());
-        _importer = new ScheduleImportService(
-            new PdfTextExtractor(),
-            [new CreditSchedulePdfParser(), new StudentSchedulePdfParser()]);
+        _dataRoot = AppStoragePaths.NormalizeDataDirectory(dataDirectory ?? AppStoragePaths.GetConfiguredDataDirectory());
+        _resources = new UserDataResourceStore(_dataRoot);
+        _store = new SqliteScheduleStore(AppStoragePaths.GetDatabasePath(_dataRoot));
+        _importer = new ScheduleImportService(new PdfTextExtractor(), ScheduleParserCatalog.CreateDefault());
         Loaded += MainWindow_OnLoaded;
         SizeChanged += MainWindow_OnSizeChanged;
         Closed += MainWindow_OnClosed;
@@ -102,16 +106,29 @@ public partial class MainWindow : Window, IDisposable
         try
         {
             await _store.InitializeAsync();
-            _theme = await _store.GetThemeAsync();
+            _resources.ValidateManagedResources();
+            _theme = _resources.AdoptThemeAssets(await _store.GetThemeAsync());
+            _calendarZoom = Math.Clamp(_theme.CalendarZoom, CalendarZoomMinimum, CalendarZoomMaximum);
             ApplyTheme(_theme);
             await LoadEventsAsync();
             _isLoaded = true;
             RenderWeek();
-            StatusText.Text = $"Đã tải {_events.Count} buổi · dữ liệu: {AppStoragePaths.GetDefaultDataDirectory()}";
+            StatusText.Text = _store.ThemeNeedsRecovery
+                ? $"Theme cũ bị lỗi; dữ liệu gốc được giữ nguyên. Hãy bấm Lưu theme sau khi kiểm tra · dữ liệu: {_dataRoot}"
+                : _store.LastLoadIssues.Count > 0
+                    ? $"Đã tải {_events.Count} buổi; bỏ qua {_store.LastLoadIssues.Count} dòng lịch lỗi, dữ liệu gốc được giữ nguyên · dữ liệu: {_dataRoot}"
+                : $"Đã tải {_events.Count} buổi · dữ liệu: {_dataRoot}";
+            await TrySynchronizeRemindersAsync();
         }
         catch (Exception exception)
         {
+            // Do not leave an enabled but uninitialized window behind. The
+            // App startup path has already protected the data root; once the
+            // final load fails, close this shell after showing the reason so
+            // no action can run against an incomplete in-memory snapshot.
             MessageBox.Show(this, $"Không khởi tạo được ứng dụng.\n\n{exception.Message}", "IUH Schedule", MessageBoxButton.OK, MessageBoxImage.Error);
+            _allowClose = true;
+            Close();
         }
     }
 
@@ -142,7 +159,10 @@ public partial class MainWindow : Window, IDisposable
                 return;
             }
 
-            await PersistThemeOnCloseAsync();
+            if (!await PersistThemeOnCloseAsync())
+            {
+                return;
+            }
             if (prompt.Choice == CloseChoice.MinimizeToTray)
             {
                 EnsureTrayIcon();
@@ -160,22 +180,50 @@ public partial class MainWindow : Window, IDisposable
         }
     }
 
-    private async Task PersistThemeOnCloseAsync()
+    private async Task<bool> PersistThemeOnCloseAsync()
     {
         if (!_isLoaded)
         {
-            return;
+            return true;
         }
 
-        try
+        if (_store.ThemeNeedsRecovery)
         {
-            var theme = _theme.Normalize();
-            await _store.SaveThemeAsync(theme);
-            CleanupUnusedThemeAssets(theme);
+            StatusText.Text = "Không tự ghi đè theme bị lỗi. Hãy kiểm tra và bấm Lưu theme, hoặc Hủy để tiếp tục chỉnh sửa.";
+            return false;
         }
-        catch (Exception exception)
+
+        while (true)
         {
-            StatusText.Text = $"Không lưu được theme khi đóng app: {exception.Message}";
+            try
+            {
+                var theme = MigrateLegacyCalendarAnchors(_theme with { CalendarZoom = _calendarZoom }).Normalize();
+                await _store.SaveThemeAsync(theme);
+                _theme = theme;
+                _themeEditingSnapshot = null;
+                _themeUndo.Clear();
+                _themeRedo.Clear();
+                _isThemeEditing = false;
+                CleanupUnusedThemeAssets(theme);
+                CloseCustomizationInspector();
+                EditDecorationsCheck.IsChecked = false;
+                return true;
+            }
+            catch (Exception exception)
+            {
+                StatusText.Text = $"Không lưu được theme khi đóng app: {exception.Message}";
+                var retry = MessageBox.Show(
+                    this,
+                    $"Không lưu được theme trước khi đóng app.\n\n{exception.Message}\n\nChọn Thử lại để giữ draft và ghi lại, hoặc Hủy để tiếp tục chỉnh sửa.",
+                    "Lỗi lưu giao diện",
+                    MessageBoxButton.RetryCancel,
+                    MessageBoxImage.Warning,
+                    MessageBoxResult.Retry);
+                if (retry != MessageBoxResult.Retry)
+                {
+                    return false;
+                }
+            }
         }
     }
 
@@ -215,7 +263,10 @@ public partial class MainWindow : Window, IDisposable
 
     private async void ExitFromTray()
     {
-        await PersistThemeOnCloseAsync();
+        if (!await PersistThemeOnCloseAsync())
+        {
+            return;
+        }
         _allowClose = true;
         DisposeTrayIcon();
         Close();
@@ -425,20 +476,21 @@ public partial class MainWindow : Window, IDisposable
                                                 && DateOnly.FromDateTime(item.Start.LocalDateTime.Date) <= _weekStart.AddDays(6))
                 .OrderBy(item => item.Start)
                 .ToArray();
-            var collisionGroups = visible.GroupBy(item => $"{item.Start:yyyyMMddHHmm}|{item.End:HHmm}", StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+            var collisionLayout = BuildCollisionLayout(visible);
             foreach (var scheduleEvent in visible)
             {
                 var day = DateOnly.FromDateTime(scheduleEvent.Start.LocalDateTime.Date).DayNumber - _weekStart.DayNumber;
                 var startMinutes = (scheduleEvent.Start.LocalDateTime.Hour * 60) + scheduleEvent.Start.LocalDateTime.Minute;
-                var endMinutes = (scheduleEvent.End.LocalDateTime.Hour * 60) + scheduleEvent.End.LocalDateTime.Minute;
-                var y = CanvasTopPadding + ((startMinutes - DayStartMinutes) * pixelsPerMinute);
-                var height = Math.Max(44d, (endMinutes - startMinutes) * pixelsPerMinute);
-                var key = $"{scheduleEvent.Start:yyyyMMddHHmm}|{scheduleEvent.End:HHmm}";
-                var collisions = collisionGroups[key];
-                var collisionIndex = Array.IndexOf(collisions, scheduleEvent);
-                var cardWidth = (dayWidth - 8d) / collisions.Length;
-                var x = TimeColumnWidth + (day * dayWidth) + 4d + (collisionIndex * cardWidth);
+                var endMinutes = scheduleEvent.End.LocalDateTime.Date > scheduleEvent.Start.LocalDateTime.Date
+                    ? DayEndMinutes
+                    : (scheduleEvent.End.LocalDateTime.Hour * 60) + scheduleEvent.End.LocalDateTime.Minute;
+                var clampedStart = Math.Clamp(startMinutes, DayStartMinutes, DayEndMinutes);
+                var clampedEnd = Math.Clamp(Math.Max(endMinutes, startMinutes + 30), DayStartMinutes, DayEndMinutes);
+                var y = CanvasTopPadding + ((clampedStart - DayStartMinutes) * pixelsPerMinute);
+                var height = Math.Max(44d, (clampedEnd - clampedStart) * pixelsPerMinute);
+                var layout = collisionLayout[scheduleEvent.Id];
+                var cardWidth = (dayWidth - 8d) / layout.Count;
+                var x = TimeColumnWidth + (day * dayWidth) + 4d + (layout.Index * cardWidth);
                 var card = CreateEventCard(scheduleEvent, Math.Max(54d, cardWidth - 3d), height - 3d);
                 Canvas.SetLeft(card, x);
                 Canvas.SetTop(card, y + 1d);
@@ -461,6 +513,62 @@ public partial class MainWindow : Window, IDisposable
         finally
         {
             _isRenderingCalendar = false;
+        }
+    }
+
+    private static Dictionary<Guid, EventColumn> BuildCollisionLayout(IReadOnlyList<ScheduleEvent> events)
+    {
+        var result = new Dictionary<Guid, EventColumn>();
+        foreach (var dayGroup in events.GroupBy(item => DateOnly.FromDateTime(item.Start.LocalDateTime.Date)))
+        {
+            var cluster = new List<ScheduleEvent>();
+            var clusterEnd = DateTimeOffset.MinValue;
+            foreach (var scheduleEvent in dayGroup.OrderBy(item => item.Start).ThenBy(item => item.End))
+            {
+                if (cluster.Count > 0 && scheduleEvent.Start >= clusterEnd)
+                {
+                    AssignCollisionCluster(cluster, result);
+                    cluster.Clear();
+                    clusterEnd = DateTimeOffset.MinValue;
+                }
+
+                cluster.Add(scheduleEvent);
+                if (scheduleEvent.End > clusterEnd) clusterEnd = scheduleEvent.End;
+            }
+
+            AssignCollisionCluster(cluster, result);
+        }
+
+        return result;
+    }
+
+    private static void AssignCollisionCluster(
+        List<ScheduleEvent> cluster,
+        Dictionary<Guid, EventColumn> result)
+    {
+        if (cluster.Count == 0) return;
+
+        var columns = new List<DateTimeOffset>();
+        var assigned = new List<(Guid Id, int Column)>();
+        foreach (var scheduleEvent in cluster.OrderBy(item => item.Start).ThenBy(item => item.End))
+        {
+            var column = columns.FindIndex(end => end <= scheduleEvent.Start);
+            if (column < 0)
+            {
+                column = columns.Count;
+                columns.Add(scheduleEvent.End);
+            }
+            else
+            {
+                columns[column] = scheduleEvent.End;
+            }
+
+            assigned.Add((scheduleEvent.Id, column));
+        }
+
+        foreach (var item in assigned)
+        {
+            result[item.Id] = new EventColumn(item.Column, columns.Count);
         }
     }
 
@@ -557,10 +665,12 @@ public partial class MainWindow : Window, IDisposable
             }
 
             SetBusy(true, "Đang lưu phiên bản lịch…");
-            await _store.ApplyImportAsync(import, dialog.FileName);
+            _resources.PreserveImportPdf(import, dialog.FileName);
+            await _store.ApplyImportAsync(import, dialog.FileName, preview, previewWindow.WarningsAcknowledged);
             await LoadEventsAsync();
             RenderWeek();
             StatusText.Text = $"Đã nhập {import.Events.Count} buổi từ {System.IO.Path.GetFileName(dialog.FileName)}.";
+            await TrySynchronizeRemindersAsync();
         }
         catch (Exception exception)
         {
@@ -580,14 +690,20 @@ public partial class MainWindow : Window, IDisposable
             return;
         }
 
-        foreach (var scheduleEvent in editor.GeneratedEvents)
+        try
         {
-            await _store.SaveUserEventAsync(scheduleEvent);
+            await _store.SaveUserEventsAsync(editor.GeneratedEvents);
+        }
+        catch (Exception exception)
+        {
+            MessageBox.Show(this, $"Không lưu được lịch nhập tay.\n\n{exception.Message}", "Lỗi lưu lịch", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
         }
 
         await LoadEventsAsync();
         RenderWeek();
         StatusText.Text = $"Đã thêm {editor.GeneratedEvents.Count} buổi lịch thủ công.";
+        await TrySynchronizeRemindersAsync();
     }
 
     private async void EventCard_OnMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
@@ -605,14 +721,27 @@ public partial class MainWindow : Window, IDisposable
 
         if (editor.DeleteRequested)
         {
-            await _store.DeleteEventAsync(scheduleEvent);
-            StatusText.Text = "Đã xóa buổi lịch.";
+            try
+            {
+                await _store.DeleteEventAsync(scheduleEvent);
+                StatusText.Text = "Đã xóa buổi lịch.";
+            }
+            catch (Exception exception)
+            {
+                MessageBox.Show(this, $"Không xóa được buổi lịch.\n\n{exception.Message}", "Lỗi lưu lịch", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
         }
         else
         {
-            foreach (var edited in editor.GeneratedEvents)
+            try
             {
-                await _store.SaveUserEventAsync(edited);
+                await _store.SaveUserEventsAsync(editor.GeneratedEvents);
+            }
+            catch (Exception exception)
+            {
+                MessageBox.Show(this, $"Không lưu được thay đổi lịch.\n\n{exception.Message}", "Lỗi lưu lịch", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
             }
 
             StatusText.Text = "Đã lưu thay đổi.";
@@ -620,6 +749,7 @@ public partial class MainWindow : Window, IDisposable
 
         await LoadEventsAsync();
         RenderWeek();
+        await TrySynchronizeRemindersAsync();
     }
 
     private async void HistoryButton_OnClick(object sender, RoutedEventArgs e)
@@ -631,11 +761,23 @@ public partial class MainWindow : Window, IDisposable
             return;
         }
 
-        if (await _store.UndoLastImportAsync())
+        try
         {
-            await LoadEventsAsync();
-            RenderWeek();
-            StatusText.Text = "Đã quay về phiên bản PDF trước; lịch nhập tay được giữ nguyên.";
+            if (await _store.UndoLastImportAsync())
+            {
+                await LoadEventsAsync();
+                RenderWeek();
+                StatusText.Text = "Đã quay về phiên bản PDF trước; lịch nhập tay được giữ nguyên.";
+                await TrySynchronizeRemindersAsync();
+            }
+            else
+            {
+                StatusText.Text = "Không còn phiên bản PDF trước để hoàn tác.";
+            }
+        }
+        catch (Exception exception)
+        {
+            MessageBox.Show(this, $"Không hoàn tác được phiên bản PDF.\n\n{exception.Message}", "Lỗi hoàn tác", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -674,6 +816,7 @@ public partial class MainWindow : Window, IDisposable
         var contentX = (CalendarScrollViewer.HorizontalOffset + point.X) / _calendarZoom;
         var contentY = (CalendarScrollViewer.VerticalOffset + point.Y) / _calendarZoom;
         _calendarZoom = next;
+        _theme = _theme with { CalendarZoom = _calendarZoom };
         ApplyCalendarZoom();
         Dispatcher.BeginInvoke(new Action(() =>
         {
@@ -685,6 +828,7 @@ public partial class MainWindow : Window, IDisposable
     private void SetCalendarZoom(double zoom)
     {
         _calendarZoom = Math.Clamp(zoom, CalendarZoomMinimum, CalendarZoomMaximum);
+        _theme = _theme with { CalendarZoom = _calendarZoom };
         ApplyCalendarZoom();
     }
 
@@ -729,7 +873,59 @@ public partial class MainWindow : Window, IDisposable
     }
 
     private void ReminderButton_OnClick(object sender, RoutedEventArgs e) =>
-        new ReminderSettingsWindow(_events) { Owner = this }.ShowDialog();
+        new ReminderSettingsWindow(_events, _store, _dataRoot) { Owner = this }.ShowDialog();
+
+    private async Task TrySynchronizeRemindersAsync()
+    {
+        ReminderSettings settings;
+        try
+        {
+            settings = await _store.GetReminderSettingsAsync();
+        }
+        catch (Exception exception)
+        {
+            StatusText.Text = $"Lịch đã đổi nhưng không đọc được cấu hình nhắc: {exception.Message}";
+            return;
+        }
+
+        var pendingState = WindowsReminderScheduler.ReadSyncState(_dataRoot);
+        if (!settings.AutoSyncOnChanges)
+        {
+            if (pendingState?.Pending == true)
+            {
+                StatusText.Text = "Reminder đang chờ đồng bộ lại; hãy bật tự đồng bộ hoặc đồng bộ thủ công.";
+            }
+            return;
+        }
+
+        var executable = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(executable))
+        {
+            StatusText.Text = "Lịch đã đổi nhưng không xác định được file chạy để đồng bộ nhắc lịch.";
+            return;
+        }
+
+        try
+        {
+            var now = DateTimeOffset.Now;
+            var revision = await _store.GetScheduleRevisionAsync();
+            var report = await WindowsReminderScheduler.SynchronizeAsync(
+                _events,
+                executable,
+                now,
+                now.AddDays(settings.HorizonDays),
+                _dataRoot,
+                scheduleRevision: revision);
+            if (!report.Success)
+            {
+                StatusText.Text = $"Lịch đã đổi nhưng đồng bộ nhắc có lỗi: {string.Join("; ", report.Errors.Take(2))}";
+            }
+        }
+        catch (Exception exception)
+        {
+            StatusText.Text = $"Lịch đã đổi nhưng không đồng bộ được nhắc: {exception.Message}";
+        }
+    }
 
     private void SelfTestButton_OnClick(object sender, RoutedEventArgs e) =>
         new PerformanceTestWindow(_store, _importer) { Owner = this }.ShowDialog();
@@ -948,6 +1144,7 @@ public partial class MainWindow : Window, IDisposable
         {
             _theme = MigrateLegacyCalendarAnchors(theme.Normalize());
             theme = _theme;
+            _calendarZoom = Math.Clamp(theme.CalendarZoom, CalendarZoomMinimum, CalendarZoomMaximum);
             BackgroundKindCombo.SelectedIndex = theme.BackgroundKind switch
             {
                 ThemeBackgroundKind.Gradient => 1,
@@ -999,9 +1196,12 @@ public partial class MainWindow : Window, IDisposable
         try
         {
             BitmapImage? backgroundBitmap = null;
+            var backgroundPath = theme.BackgroundKind == ThemeBackgroundKind.Image
+                ? _resources.ResolveAssetPath(theme.BackgroundValue)
+                : string.Empty;
             var hasValidBackgroundImage = theme.BackgroundKind == ThemeBackgroundKind.Image
-                && File.Exists(theme.BackgroundValue)
-                && TryLoadBitmap(theme.BackgroundValue, out backgroundBitmap);
+                && File.Exists(backgroundPath)
+                && TryLoadBitmap(backgroundPath, out backgroundBitmap);
             Brush background = theme.BackgroundKind switch
             {
                 ThemeBackgroundKind.Gradient => new LinearGradientBrush(
@@ -1342,9 +1542,11 @@ public partial class MainWindow : Window, IDisposable
 
     private void CancelThemeButton_OnClick(object sender, RoutedEventArgs e)
     {
+        UiThemeDefinition? restoredTheme = null;
         if (_themeEditingSnapshot is not null)
         {
-            ApplyTheme(_themeEditingSnapshot);
+            restoredTheme = _themeEditingSnapshot;
+            ApplyTheme(restoredTheme);
         }
 
         _themeEditingSnapshot = null;
@@ -1352,6 +1554,10 @@ public partial class MainWindow : Window, IDisposable
         _themeRedo.Clear();
         _isThemeEditing = false;
         EditDecorationsCheck.IsChecked = false;
+        if (restoredTheme is not null)
+        {
+            CleanupUnusedThemeAssets(restoredTheme);
+        }
         CloseCustomizationInspector();
     }
 
@@ -1391,14 +1597,9 @@ public partial class MainWindow : Window, IDisposable
         return dialog.FileName;
     }
 
-    private static string CopyThemeAsset(string sourcePath)
+    private string CopyThemeAsset(string sourcePath)
     {
-        var assets = System.IO.Path.Combine(AppStoragePaths.GetDefaultDataDirectory(), "ThemeAssets");
-        Directory.CreateDirectory(assets);
-        var fileName = $"{System.IO.Path.GetFileNameWithoutExtension(sourcePath)}-{Guid.NewGuid():N}{System.IO.Path.GetExtension(sourcePath)}";
-        var destination = System.IO.Path.Combine(assets, fileName);
-        File.Copy(sourcePath, destination, overwrite: false);
-        return destination;
+        return _resources.PreserveThemeAsset(sourcePath).RelativePath;
     }
 
     private void AddDecoration(string sourcePath, ThemeImageAnchorMode anchorMode, Point? dropPoint = null)
@@ -1531,8 +1732,9 @@ public partial class MainWindow : Window, IDisposable
         Border? entryBorder = null;
         foreach (var layer in _theme.Layers.Where(item => item.IsVisible).OrderBy(item => item.ZIndex))
         {
-            if (!File.Exists(layer.AssetPath)) continue;
-            if (!TryLoadBitmap(layer.AssetPath, out var layerBitmap) || layerBitmap is null)
+            var assetPath = _resources.ResolveAssetPath(layer.AssetPath);
+            if (!File.Exists(assetPath)) continue;
+            if (!TryLoadBitmap(assetPath, out var layerBitmap) || layerBitmap is null)
             {
                 continue;
             }
@@ -1948,14 +2150,22 @@ public partial class MainWindow : Window, IDisposable
 
     private async void SaveThemeButton_OnClick(object sender, RoutedEventArgs e)
     {
-        var theme = MigrateLegacyCalendarAnchors(_theme.Normalize());
-        await _store.SaveThemeAsync(theme);
+        var theme = MigrateLegacyCalendarAnchors((_theme with { CalendarZoom = _calendarZoom }).Normalize());
+        try
+        {
+            await _store.SaveThemeAsync(theme);
+        }
+        catch (Exception exception)
+        {
+            MessageBox.Show(this, $"Không lưu được giao diện.\n\n{exception.Message}", "Lỗi lưu giao diện", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
         _theme = theme;
-        CleanupUnusedThemeAssets(theme);
         _themeEditingSnapshot = null;
         _themeUndo.Clear();
         _themeRedo.Clear();
         _isThemeEditing = false;
+        CleanupUnusedThemeAssets(theme);
         _selectedLayerId = null;
         _dragLayerId = null;
         _dragMoved = false;
@@ -1966,34 +2176,19 @@ public partial class MainWindow : Window, IDisposable
         StatusText.Text = "Đã lưu giao diện; dữ liệu lịch không bị thay đổi.";
     }
 
-    private static void CleanupUnusedThemeAssets(UiThemeDefinition theme)
+    private void CleanupUnusedThemeAssets(UiThemeDefinition theme)
     {
-        var assetsDirectory = System.IO.Path.Combine(AppStoragePaths.GetDefaultDataDirectory(), "ThemeAssets");
-        if (!Directory.Exists(assetsDirectory))
+        // A corrupt persisted theme may still reference assets that cannot be
+        // parsed. Never garbage-collect those files until the user explicitly
+        // saves a replacement theme.
+        if (_store.ThemeNeedsRecovery)
         {
             return;
         }
 
-        var referenced = theme.Layers
-            .Select(item => item.AssetPath)
-            .Append(theme.BackgroundKind == ThemeBackgroundKind.Image ? theme.BackgroundValue : string.Empty)
-            .Where(path => !string.IsNullOrWhiteSpace(path))
-            .Select(path =>
-            {
-                try { return System.IO.Path.GetFullPath(path); }
-                catch { return string.Empty; }
-            })
-            .Where(path => !string.IsNullOrWhiteSpace(path))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var file in Directory.EnumerateFiles(assetsDirectory, "*", SearchOption.TopDirectoryOnly))
-        {
-            if (!referenced.Contains(System.IO.Path.GetFullPath(file)))
-            {
-                try { File.Delete(file); }
-                catch { /* Asset orphan cleanup is best effort; theme save already succeeded. */ }
-            }
-        }
+        var assetsDirectory = System.IO.Path.Combine(_dataRoot, "ThemeAssets");
+        ThemeAssetReferenceService.CleanupUnusedAssets(assetsDirectory, _dataRoot, theme);
+        _resources.PruneMissingResources();
     }
 
     private void ResetThemeButton_OnClick(object sender, RoutedEventArgs e)
@@ -2006,8 +2201,15 @@ public partial class MainWindow : Window, IDisposable
     {
         var dialog = new SaveFileDialog { Filter = "IUH theme (*.iuhtheme)|*.iuhtheme", FileName = "iuh-schedule-theme.iuhtheme" };
         if (dialog.ShowDialog(this) != true) return;
-        await ThemePackageService.ExportAsync(_theme.Normalize(), dialog.FileName);
-        StatusText.Text = "Đã xuất theme. Dữ liệu lịch không nằm trong file theme.";
+        try
+        {
+            await ThemePackageService.ExportAsync(_resources.ResolveThemeAssets((_theme with { CalendarZoom = _calendarZoom }).Normalize()), dialog.FileName);
+            StatusText.Text = "Đã xuất theme. Dữ liệu lịch không nằm trong file theme.";
+        }
+        catch (Exception exception)
+        {
+            MessageBox.Show(this, $"Không xuất được theme.\n\n{exception.Message}", "Lỗi xuất theme", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private async void ImportThemeButton_OnClick(object sender, RoutedEventArgs e)
@@ -2018,8 +2220,10 @@ public partial class MainWindow : Window, IDisposable
         {
             var imported = await ThemePackageService.ImportAsync(
                 dialog.FileName,
-                System.IO.Path.Combine(AppStoragePaths.GetDefaultDataDirectory(), "ImportedThemes"));
-            CommitThemeChange(imported.Normalize());
+                _resources.ImportedThemesDirectory);
+            var adopted = _resources.AdoptThemeAssets(imported.Normalize());
+            _calendarZoom = Math.Clamp(adopted.CalendarZoom, CalendarZoomMinimum, CalendarZoomMaximum);
+            CommitThemeChange(adopted);
             StatusText.Text = "Đã nhập theme trong chế độ xem trước; dữ liệu lịch giữ nguyên.";
         }
         catch (Exception exception)

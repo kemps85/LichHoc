@@ -1,13 +1,28 @@
+using System.Security.Cryptography;
 using IuhSchedule.Core.Changes;
 using IuhSchedule.Core.Importing;
 using IuhSchedule.Core.Models;
+using IuhSchedule.Core.Persistence;
 using IuhSchedule.Core.Themes;
 using IuhSchedule.Infrastructure.Persistence;
+using Microsoft.Data.Sqlite;
 
 namespace IuhSchedule.Tests;
 
 public sealed class SqliteScheduleStoreTests
 {
+    [Fact]
+    public void InstanceMutexNameIsStablePerDataRoot()
+    {
+        var first = AppStoragePaths.GetInstanceMutexName(@"C:\Users\test\Data");
+        var same = AppStoragePaths.GetInstanceMutexName(@"C:\Users\test\Data");
+        var other = AppStoragePaths.GetInstanceMutexName(@"C:\Users\other\Data");
+
+        Assert.Equal(first, same);
+        Assert.NotEqual(first, other);
+        Assert.StartsWith("Global\\IUHSchedule-", first, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ImportVersionsPreserveManualEventsAndUndo()
     {
@@ -198,6 +213,181 @@ public sealed class SqliteScheduleStoreTests
     }
 
     [Fact]
+    public async Task EditedPdfEventFollowsStableReconciliationIdentityAcrossReimport()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"iuh-schedule-test-{Guid.NewGuid():N}");
+        var database = Path.Combine(directory, "test.db");
+        try
+        {
+            var store = new SqliteScheduleStore(database);
+            await store.InitializeAsync();
+            var imported = PdfEvent("B3.09", new DateOnly(2026, 8, 24)) with
+            {
+                ClassCode = "X12.03",
+                Group = "1"
+            };
+            await store.ApplyImportAsync(Result("hash-a", [imported]), "first.pdf");
+
+            await store.SaveUserEventAsync(imported with
+            {
+                Room = "C2.02",
+                SourceKind = ScheduleSourceKind.UserOverride,
+                IsUserModified = true,
+                OverridesMatchKey = imported.MatchKey,
+                OverridesReconciliationKey = imported.ReconciliationKey
+            });
+
+            var reimported = imported with { Id = Guid.NewGuid(), Room = "D1.01" };
+            await store.ApplyImportAsync(Result("hash-b", [reimported]), "second.pdf");
+
+            var effective = await store.GetEventsAsync();
+            var overridden = Assert.Single(effective, item => item.ReconciliationKey == imported.ReconciliationKey);
+            Assert.Equal("C2.02", overridden.Room);
+            Assert.DoesNotContain(effective, item => item.Room == "D1.01");
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ReimportWithChangedTimeKeepsOrphanedOverrideAndShowsIncomingRow()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"iuh-schedule-test-{Guid.NewGuid():N}");
+        var database = Path.Combine(directory, "test.db");
+        try
+        {
+            var store = new SqliteScheduleStore(database);
+            await store.InitializeAsync();
+            var imported = PdfEvent("B3.09", new DateOnly(2026, 8, 24));
+            await store.ApplyImportAsync(Result("hash-a", [imported]), "first.pdf");
+            await store.SaveUserEventAsync(imported with
+            {
+                Room = "C2.02",
+                SourceKind = ScheduleSourceKind.UserOverride,
+                IsUserModified = true,
+                OverridesMatchKey = imported.MatchKey,
+                OverridesReconciliationKey = imported.ReconciliationKey
+            });
+
+            var moved = imported with
+            {
+                Id = Guid.NewGuid(),
+                Start = imported.Start.AddDays(1),
+                End = imported.End.AddDays(1),
+                Room = "D1.01"
+            };
+            await store.ApplyImportAsync(Result("hash-b", [moved]), "second.pdf");
+
+            var effective = await store.GetEventsAsync();
+            Assert.Contains(effective, item => item.Room == "C2.02" && item.IsUserModified);
+            Assert.Contains(effective, item => item.Room == "D1.01" && item.SourceKind == ScheduleSourceKind.Pdf);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task OverrideIdentityKeepsSiblingClassAndGroupVisible()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"iuh-schedule-test-{Guid.NewGuid():N}");
+        var database = Path.Combine(directory, "test.db");
+        try
+        {
+            var store = new SqliteScheduleStore(database);
+            await store.InitializeAsync();
+            var first = PdfEvent("X12.03", new DateOnly(2026, 8, 24)) with { ClassCode = "L01", Group = "A" };
+            var sibling = first with { Id = Guid.NewGuid(), ClassCode = "L02", Group = "B", Room = "X12.04" };
+            await store.ApplyImportAsync(Result("hash-a", [first, sibling]), "first.pdf");
+
+            await store.DeleteEventAsync(first);
+            var afterDelete = await store.GetEventsAsync();
+            Assert.DoesNotContain(afterDelete, item => item.ReconciliationKey == first.ReconciliationKey);
+            Assert.Contains(afterDelete, item => item.ReconciliationKey == sibling.ReconciliationKey);
+
+            var changedFirst = first with { Id = Guid.NewGuid(), Room = "D1.01" };
+            var changedSibling = sibling with { Id = Guid.NewGuid(), Room = "D1.02" };
+            await store.ApplyImportAsync(Result("hash-b", [changedFirst, changedSibling]), "second.pdf");
+            var afterReimport = await store.GetEventsAsync();
+            Assert.DoesNotContain(afterReimport, item => item.ReconciliationKey == first.ReconciliationKey && item.SourceKind == ScheduleSourceKind.Pdf);
+            Assert.Contains(afterReimport, item => item.ReconciliationKey == sibling.ReconciliationKey && item.Room == "D1.02");
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task PreviewUsesEmptyBaselineAndRejectsRevisionAndAbaChanges()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"iuh-schedule-test-{Guid.NewGuid():N}");
+        var database = Path.Combine(directory, "test.db");
+        try
+        {
+            var store = new SqliteScheduleStore(database);
+            await store.InitializeAsync();
+            var first = PdfEvent("A", new DateOnly(2026, 8, 24));
+            var emptyPreview = await store.PreviewImportAsync(Result("hash-a", [first]));
+            Assert.Null(emptyPreview.ActiveDocumentHash);
+            Assert.Equal(0, emptyPreview.BaseRevision);
+            await store.ApplyImportAsync(Result("hash-a", [first]), "first.pdf", emptyPreview, warningsAcknowledged: false);
+
+            var secondImport = Result("hash-b", [first with { Id = Guid.NewGuid(), Room = "B" }]);
+            var nextPreview = await store.PreviewImportAsync(secondImport);
+            await store.ApplyImportAsync(secondImport, "second.pdf", nextPreview, warningsAcknowledged: false);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                store.ApplyImportAsync(Result("hash-a", [first]), "old-preview.pdf", emptyPreview, warningsAcknowledged: false));
+
+            Assert.True(await store.UndoLastImportAsync());
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                store.ApplyImportAsync(secondImport, "aba.pdf", nextPreview, warningsAcknowledged: false));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task PreviewSeparatesRawPdfDiffFromEffectiveUserOverrideResult()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"iuh-schedule-test-{Guid.NewGuid():N}");
+        var database = Path.Combine(directory, "test.db");
+        try
+        {
+            var store = new SqliteScheduleStore(database);
+            await store.InitializeAsync();
+            var imported = PdfEvent("A", new DateOnly(2026, 8, 24));
+            await store.ApplyImportAsync(Result("hash-a", [imported]), "first.pdf");
+            await store.SaveUserEventAsync(imported with { Room = "Override room" });
+
+            var incoming = Result("hash-b", [imported with { Id = Guid.NewGuid(), Room = "Incoming room" }]);
+            var preview = await store.PreviewImportAsync(incoming);
+
+            Assert.Contains(preview.Changes, change => change.Kind == ScheduleChangeKind.Modified && change.ChangedFields.Contains("Phòng"));
+            Assert.DoesNotContain(preview.EffectiveChanges, change => change.Kind == ScheduleChangeKind.Modified && change.ChangedFields.Contains("Phòng"));
+            Assert.Equal(incoming.EventFingerprint, preview.ImportEventFingerprint);
+
+            var mutated = incoming with { Events = [] };
+            await Assert.ThrowsAsync<InvalidOperationException>(() => store.ApplyImportAsync(mutated, "mutated.pdf", preview, warningsAcknowledged: false));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task ManualEventCanBeCreatedUpdatedAndDeleted()
     {
         var directory = Path.Combine(Path.GetTempPath(), $"iuh-schedule-test-{Guid.NewGuid():N}");
@@ -226,6 +416,203 @@ public sealed class SqliteScheduleStoreTests
             {
                 Directory.Delete(directory, recursive: true);
             }
+        }
+    }
+
+    [Fact]
+    public async Task ApplyImportRejectsUnsafeResultsDuplicateDocumentsAndStalePreviews()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"iuh-schedule-test-{Guid.NewGuid():N}");
+        var database = Path.Combine(directory, "test.db");
+        try
+        {
+            var store = new SqliteScheduleStore(database);
+            await store.InitializeAsync();
+            var imported = PdfEvent("B3.09", new DateOnly(2026, 8, 24));
+
+            var empty = new ImportResult(
+                "unsupported",
+                "empty-hash",
+                [],
+                [new ImportIssue(ImportIssueSeverity.Error, "PDF_LAYOUT_UNKNOWN", "Không nhận diện được PDF.")],
+                TimeSpan.Zero);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => store.ApplyImportAsync(empty, "empty.pdf"));
+
+            await store.ApplyImportAsync(Result("hash-a", [imported]), "first.pdf");
+
+            var warningImport = new ImportResult(
+                "test-parser",
+                "warning-hash",
+                [imported with { Id = Guid.NewGuid(), Room = "C2.02" }],
+                [new ImportIssue(ImportIssueSeverity.Warning, "ROW_REVIEW", "Cần kiểm tra hàng")],
+                TimeSpan.Zero);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                store.ApplyImportAsync(warningImport, "warning.pdf"));
+            await store.ApplyImportAsync(warningImport, "warning.pdf", expectedActiveDocumentHash: "hash-a", warningsAcknowledged: true);
+
+            var conflict = Result(
+                "conflict-hash",
+                [
+                    imported with { Id = Guid.NewGuid(), Room = "C2.02" },
+                    imported with { Id = Guid.NewGuid(), Room = "D1.01" }
+                ]);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => store.ApplyImportAsync(conflict, "conflict.pdf"));
+
+            var duplicate = imported with { Id = Guid.NewGuid() };
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                store.ApplyImportAsync(Result("warning-hash", [duplicate]), "duplicate.pdf"));
+
+            var preview = await store.PreviewImportAsync(Result("hash-b", [imported with { Id = Guid.NewGuid(), Room = "C2.02" }]));
+            await store.ApplyImportAsync(Result("hash-c", [imported with { Id = Guid.NewGuid(), Room = "D1.01" }]), "third.pdf");
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                store.ApplyImportAsync(
+                    Result("hash-b", [imported with { Id = Guid.NewGuid(), Room = "C2.02" }]),
+                    "second.pdf",
+                    preview.ActiveDocumentHash));
+
+            var active = Assert.Single(await store.GetImportHistoryAsync(), item => item.IsActive);
+            Assert.Equal("hash-c", active.DocumentHash);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task SavingRepeatedEventsIsAtomicWhenOneEventIsInvalid()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"iuh-schedule-test-{Guid.NewGuid():N}");
+        var database = Path.Combine(directory, "test.db");
+        try
+        {
+            var store = new SqliteScheduleStore(database);
+            await store.InitializeAsync();
+            var valid = ManualEvent(new DateOnly(2026, 8, 25));
+            var invalid = valid with { Id = Guid.NewGuid(), CourseName = string.Empty };
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                store.SaveUserEventsAsync([valid, invalid]));
+
+            Assert.Empty(await store.GetEventsAsync());
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ReminderSettingsRoundTripAndClampHorizon()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"iuh-schedule-test-{Guid.NewGuid():N}");
+        var database = Path.Combine(directory, "test.db");
+        try
+        {
+            var store = new SqliteScheduleStore(database);
+            await store.InitializeAsync();
+            Assert.Equal(new ReminderSettings(), await store.GetReminderSettingsAsync());
+
+            await store.SaveReminderSettingsAsync(new ReminderSettings(true, 99999));
+            var saved = await store.GetReminderSettingsAsync();
+            Assert.True(saved.AutoSyncOnChanges);
+            Assert.Equal(3650, saved.HorizonDays);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task CorruptThemeSettingFallsBackToDefaultWithoutBlockingScheduleLoad()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"iuh-schedule-test-{Guid.NewGuid():N}");
+        var database = Path.Combine(directory, "test.db");
+        try
+        {
+            var store = new SqliteScheduleStore(database);
+            await store.InitializeAsync();
+            await using (var connection = new SqliteConnection($"Data Source={database};Pooling=False"))
+            {
+                await connection.OpenAsync();
+                await using var command = connection.CreateCommand();
+                command.CommandText = "INSERT INTO app_settings(setting_key, setting_value) VALUES('active_theme', '{not-json}')";
+                await command.ExecuteNonQueryAsync();
+                await connection.CloseAsync();
+            }
+
+            var theme = await store.GetThemeAsync();
+            Assert.Equal(UiThemeDefinition.Default.Name, theme.Name);
+            Assert.True(store.ThemeNeedsRecovery);
+            Assert.Equal("{not-json}", store.ThemeRecoveryPayload);
+            Assert.Empty(await store.GetEventsAsync());
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task CorruptEventRowsAreIsolatedAndFutureSchemaIsRejected()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"iuh-schedule-test-{Guid.NewGuid():N}");
+        var database = Path.Combine(directory, "test.db");
+        try
+        {
+            var store = new SqliteScheduleStore(database);
+            await store.InitializeAsync();
+            var valid = ManualEvent(new DateOnly(2026, 8, 25));
+            await store.SaveUserEventAsync(valid);
+            var futureEventId = Guid.NewGuid().ToString("D");
+            await using (var connection = new SqliteConnection($"Data Source={database};Pooling=False"))
+            {
+                await connection.OpenAsync();
+                await using var command = connection.CreateCommand();
+                command.CommandText = "INSERT INTO user_events(event_id, event_json, updated_at) VALUES($id, $json, $time);";
+                command.Parameters.AddWithValue("$id", futureEventId);
+                command.Parameters.AddWithValue("$json", "{\"PayloadVersion\":999,\"CourseName\":\"future\"}");
+                command.Parameters.AddWithValue("$time", DateTimeOffset.UtcNow.ToString("O"));
+                await command.ExecuteNonQueryAsync();
+            }
+
+            await Assert.ThrowsAsync<InvalidDataException>(() => store.GetEventsAsync());
+            Assert.Contains(store.LastLoadIssues, issue => issue.Table == "user_events");
+            await using (var connection = new SqliteConnection($"Data Source={database};Pooling=False"))
+            {
+                await connection.OpenAsync();
+                await using var command = connection.CreateCommand();
+                command.CommandText = "SELECT COUNT(*) FROM user_events WHERE event_id = $id;";
+                command.Parameters.AddWithValue("$id", futureEventId);
+                Assert.Equal(1L, (long)(await command.ExecuteScalarAsync())!);
+            }
+
+            await using (var connection = new SqliteConnection($"Data Source={database};Pooling=False"))
+            {
+                await connection.OpenAsync();
+                await using var command = connection.CreateCommand();
+                command.CommandText = "UPDATE app_metadata SET metadata_value = '99' WHERE metadata_key = 'schema_version';";
+                await command.ExecuteNonQueryAsync();
+            }
+
+            var futureDatabaseHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(database)));
+            await Assert.ThrowsAsync<InvalidDataException>(() => new SqliteScheduleStore(database).InitializeAsync());
+            Assert.Equal(futureDatabaseHash, Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(database))));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
         }
     }
 

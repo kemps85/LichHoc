@@ -4,11 +4,27 @@ using IuhSchedule.Core.Models;
 
 namespace IuhSchedule.Infrastructure.Importing;
 
+public sealed record ScheduleImportLimits(
+    int MaxExpandedDays = 3660,
+    int MaxEvents = 20_000);
+
 public sealed class ScheduleImportService(
     IPdfTextExtractor extractor,
-    IEnumerable<IScheduleDocumentParser> parsers)
+    IEnumerable<IScheduleDocumentParser> parsers,
+    ScheduleImportLimits? limits = null)
 {
     private readonly IReadOnlyList<IScheduleDocumentParser> _parsers = parsers.ToArray();
+    private readonly ScheduleImportLimits _limits = ValidateLimits(limits ?? new ScheduleImportLimits());
+
+    private static ScheduleImportLimits ValidateLimits(ScheduleImportLimits value)
+    {
+        if (value.MaxExpandedDays <= 0 || value.MaxEvents <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(value), "Giới hạn import phải lớn hơn 0.");
+        }
+
+        return value;
+    }
 
     public async Task<ImportResult> ImportAsync(string pdfPath, CancellationToken cancellationToken = default)
     {
@@ -26,16 +42,78 @@ public sealed class ScheduleImportService(
                 document.Sha256,
                 [],
                 [new ImportIssue(ImportIssueSeverity.Error, "PDF_LAYOUT_UNKNOWN", "Chưa nhận diện được bố cục PDF. Lịch cũ vẫn được giữ nguyên; hãy thêm lịch thủ công hoặc thử một file PDF khác.")],
-                stopwatch.Elapsed);
+                stopwatch.Elapsed)
+            {
+                SourceFilePath = document.FullPath,
+                SourceSnapshotBytes = document.SnapshotBytes
+            };
         }
 
         var parsed = await parser.Parser.ParseAsync(document, cancellationToken).ConfigureAwait(false);
         var issues = parsed.Issues.ToList();
-        var events = ResolveSemanticOverlaps(
-            parsed.Entries.SelectMany(entry => entry.Expand(document.Sha256)),
-            issues);
+        var expanded = new List<ScheduleEvent>();
+        foreach (var entry in parsed.Entries)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (expanded.Count >= _limits.MaxEvents)
+            {
+                issues.Add(new ImportIssue(
+                    ImportIssueSeverity.Error,
+                    "PDF_EVENT_LIMIT",
+                    $"PDF vượt giới hạn {_limits.MaxEvents} buổi; phần còn lại không bị áp dụng.",
+                    entry.SourcePage,
+                    entry.SourceEntryKey));
+                break;
+            }
+
+            if (entry.StartDate == default || entry.EndDate == default || entry.EndDate < entry.StartDate)
+            {
+                issues.Add(new ImportIssue(
+                    ImportIssueSeverity.Error,
+                    "PDF_ROW_NOT_EXPANDED",
+                    $"Bỏ qua hàng có khoảng ngày không hợp lệ: {entry.CourseName}.",
+                    entry.SourcePage,
+                    entry.SourceEntryKey));
+                continue;
+            }
+
+            var dayCount = entry.EndDate.DayNumber - entry.StartDate.DayNumber + 1;
+            if (dayCount > _limits.MaxExpandedDays)
+            {
+                issues.Add(new ImportIssue(
+                    ImportIssueSeverity.Error,
+                    "PDF_EXPANSION_LIMIT",
+                    $"Hàng {entry.CourseName} vượt giới hạn số ngày mở rộng ({_limits.MaxExpandedDays}).",
+                    entry.SourcePage,
+                    entry.SourceEntryKey));
+                continue;
+            }
+
+            foreach (var scheduleEvent in entry.Expand(document.Sha256))
+            {
+                if (expanded.Count >= _limits.MaxEvents)
+                {
+                    issues.Add(new ImportIssue(
+                        ImportIssueSeverity.Error,
+                        "PDF_EVENT_LIMIT",
+                        $"PDF vượt giới hạn {_limits.MaxEvents} buổi; phần còn lại không bị áp dụng.",
+                        entry.SourcePage,
+                        entry.SourceEntryKey));
+                    break;
+                }
+
+                expanded.Add(scheduleEvent);
+            }
+
+        }
+
+        var events = ResolveSemanticOverlaps(expanded, issues);
         stopwatch.Stop();
-        return new ImportResult(parser.Parser.Id, document.Sha256, events, issues, stopwatch.Elapsed);
+        return new ImportResult(parser.Parser.Id, document.Sha256, events, issues, stopwatch.Elapsed)
+        {
+            SourceFilePath = document.FullPath,
+            SourceSnapshotBytes = document.SnapshotBytes
+        };
     }
 
     private static ScheduleEvent[] ResolveSemanticOverlaps(
@@ -43,7 +121,7 @@ public sealed class ScheduleImportService(
         List<ImportIssue> issues)
     {
         var result = new List<ScheduleEvent>();
-        foreach (var group in source.GroupBy(item => $"{item.CourseCode}|{item.Start:O}|{item.End:O}", StringComparer.Ordinal))
+        foreach (var group in source.GroupBy(item => item.ReconciliationKey, StringComparer.Ordinal))
         {
             var items = group.ToArray();
             var maxPriority = items.Max(item => GetPriority(item.Type));

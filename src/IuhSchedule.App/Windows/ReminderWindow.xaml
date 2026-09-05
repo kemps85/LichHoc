@@ -15,7 +15,8 @@
                     <TextBlock x:Name="TimeText" FontSize="17" FontWeight="SemiBold"/>
                     <TextBlock x:Name="RoomText" Margin="0,9,0,0" FontSize="14"/>
                     <TextBlock x:Name="TypeText" Margin="0,6,0,0" Foreground="{StaticResource MutedBrush}"/>
-                    <TextBlock Text="Thông báo này do Windows Task Scheduler mở, nên app không cần chạy sẵn." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,16,0,0"/>
+                    <TextBlock Text="Âm thanh sẽ lặp lại cho đến khi bạn bấm ‘Đã biết’." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,16,0,0"/>
+                    <TextBlock Text="Thông báo này do Windows Task Scheduler mở, nên app không cần chạy sẵn." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,4,0,0"/>
                 </StackPanel>
                 <Button Grid.Row="2" Content="Đã biết" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Right" Width="110" Margin="0,24,0,0" IsDefault="True" Click="CloseButton_OnClick"/>
             </Grid>

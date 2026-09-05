@@ -28,7 +28,7 @@ public sealed record ParsedScheduleEntry
             yield break;
         }
 
-        for (var date = StartDate; date <= EndDate; date = date.AddDays(1))
+        for (var date = StartDate; ; date = date.AddDays(1))
         {
             if (DayOfWeek is not null && date.DayOfWeek != DayOfWeek)
             {
@@ -53,7 +53,11 @@ public sealed record ParsedScheduleEntry
                 SourcePage = SourcePage,
                 Confidence = Confidence
             };
+
+            if (date == EndDate)
+            {
+                yield break;
+            }
         }
     }
 }
-

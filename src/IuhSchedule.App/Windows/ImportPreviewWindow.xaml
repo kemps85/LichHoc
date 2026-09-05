@@ -5,15 +5,36 @@
     <Grid Margin="24">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <StackPanel><TextBlock Text="Duyệt thay đổi từ PDF" FontSize="23" FontWeight="SemiBold"/><TextBlock x:Name="SummaryText" Foreground="{StaticResource MutedBrush}" Margin="0,5,0,0"/></StackPanel>
-        <Border x:Name="WarningBox" Grid.Row="1" Background="#FFF7D6" BorderBrush="#EACB53" BorderThickness="1" CornerRadius="9" Padding="12" Margin="0,16,0,12" Visibility="Collapsed"><TextBlock x:Name="WarningText" TextWrapping="Wrap"/></Border>
-        <DataGrid x:Name="ChangesGrid" Grid.Row="2" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal">
-            <DataGrid.Columns>
-                <DataGridTextColumn Header="Trạng thái" Binding="{Binding Kind}" Width="100"/>
-                <DataGridTextColumn Header="Môn học" Binding="{Binding CourseName}" Width="*"/>
-                <DataGridTextColumn Header="Thời gian" Binding="{Binding TimeText}" Width="180"/>
-                <DataGridTextColumn Header="Chi tiết" Binding="{Binding Details}" Width="200"/>
-            </DataGrid.Columns>
-        </DataGrid>
+        <Border x:Name="WarningBox" Grid.Row="1" Background="#FFF7D6" BorderBrush="#EACB53" BorderThickness="1" CornerRadius="9" Padding="12" Margin="0,16,0,12" Visibility="Collapsed">
+            <StackPanel>
+                <TextBlock x:Name="WarningText" TextWrapping="Wrap"/>
+                <CheckBox x:Name="AcknowledgeWarningsCheckBox" Content="Tôi đã đọc cảnh báo và muốn áp dụng đúng dữ liệu đã đọc được từ PDF này." Margin="0,10,0,0" Visibility="Collapsed" Checked="AcknowledgeWarningsCheckBox_OnChanged" Unchecked="AcknowledgeWarningsCheckBox_OnChanged"/>
+            </StackPanel>
+        </Border>
+        <TabControl Grid.Row="2">
+            <TabItem Header="Thay đổi theo PDF">
+                <DataGrid x:Name="ChangesGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Trạng thái" Binding="{Binding Kind}" Width="100"/>
+                        <DataGridTextColumn Header="Môn học" Binding="{Binding CourseName}" Width="*"/>
+                        <DataGridTextColumn Header="Loại lịch" Binding="{Binding EventType}" Width="120"/>
+                        <DataGridTextColumn Header="Thời gian" Binding="{Binding TimeText}" Width="180"/>
+                        <DataGridTextColumn Header="Chi tiết" Binding="{Binding Details}" Width="200"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+            <TabItem Header="Lịch hiệu lực sau khi áp dụng">
+                <DataGrid x:Name="EffectiveChangesGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Trạng thái" Binding="{Binding Kind}" Width="100"/>
+                        <DataGridTextColumn Header="Môn học" Binding="{Binding CourseName}" Width="*"/>
+                        <DataGridTextColumn Header="Loại lịch" Binding="{Binding EventType}" Width="120"/>
+                        <DataGridTextColumn Header="Thời gian" Binding="{Binding TimeText}" Width="180"/>
+                        <DataGridTextColumn Header="Chi tiết" Binding="{Binding Details}" Width="200"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+        </TabControl>
         <Grid Grid.Row="3" Margin="0,16,0,0">
             <TextBlock Text="Lịch nhập tay không bị ảnh hưởng." Foreground="#18794E" VerticalAlignment="Center"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button Content="Hủy" IsCancel="True" Margin="0,0,8,0"/><Button x:Name="ApplyButton" Content="Áp dụng phiên bản này" Style="{StaticResource PrimaryButton}" IsDefault="True" Click="ApplyButton_OnClick"/></StackPanel>

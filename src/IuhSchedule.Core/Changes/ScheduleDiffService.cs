@@ -32,9 +32,9 @@ public static class ScheduleDiffService
         IReadOnlyList<ScheduleEvent> incomingDay,
         List<ScheduleChange> changes)
     {
-        var currentByTime = currentDay.GroupBy(item => item.MatchKey)
+        var currentByTime = currentDay.GroupBy(item => item.ReconciliationKey)
             .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
-        var incomingByTime = incomingDay.GroupBy(item => item.MatchKey)
+        var incomingByTime = incomingDay.GroupBy(item => item.ReconciliationKey)
             .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
         var unmatchedCurrent = new List<ScheduleEvent>();
         var unmatchedIncoming = new List<ScheduleEvent>();
@@ -108,6 +108,7 @@ public static class ScheduleDiffService
         if (!string.Equals(current.Room, incoming.Room, StringComparison.OrdinalIgnoreCase)) fields.Add("Phòng");
         if (current.Type != incoming.Type) fields.Add("Loại lịch");
         if (!string.Equals(current.Lecturer, incoming.Lecturer, StringComparison.OrdinalIgnoreCase)) fields.Add("Giảng viên");
+        if (!string.Equals(current.ClassCode, incoming.ClassCode, StringComparison.OrdinalIgnoreCase)) fields.Add("Mã lớp");
         if (!string.Equals(current.Group, incoming.Group, StringComparison.OrdinalIgnoreCase)) fields.Add("Nhóm");
         return fields;
     }

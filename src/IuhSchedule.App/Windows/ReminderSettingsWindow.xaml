@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Nhắc lịch Windows" Width="680" Height="570" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
     <Grid Margin="24">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <StackPanel>
             <TextBlock Text="Nhắc lịch Windows" FontSize="23" FontWeight="SemiBold"/>
             <TextBlock Text="App dùng Task Scheduler vì Windows Clock không có API công khai ổn định để app khác tự tạo báo thức. Popup vẫn chạy khi IUH Schedule đang tắt."
@@ -12,8 +12,9 @@
         <Border Grid.Row="1" Background="#EEF5FE" CornerRadius="10" Padding="12" Margin="0,0,0,12">
             <TextBlock x:Name="StatusText" Text="Chưa đồng bộ. Nhấn nút bên dưới để tạo nhắc lịch cho 120 ngày tới." TextWrapping="Wrap"/>
         </Border>
-        <ListBox x:Name="UpcomingList" Grid.Row="2" BorderBrush="#D8E1EC"/>
-        <Grid Grid.Row="3" Margin="0,14,0,0">
+        <CheckBox x:Name="AutoSyncCheck" Grid.Row="2" Content="Tự đồng bộ reminder sau khi nhập/sửa/xóa/hoàn tác lịch" IsThreeState="False" Checked="AutoSyncCheck_OnChanged" Unchecked="AutoSyncCheck_OnChanged" Margin="0,0,0,10"/>
+        <ListBox x:Name="UpcomingList" Grid.Row="3" BorderBrush="#D8E1EC"/>
+        <Grid Grid.Row="4" Margin="0,14,0,0">
             <StackPanel Orientation="Horizontal">
                 <Button Content="Test popup ngay" Click="TestPopupButton_OnClick" Margin="0,0,7,0"/>
                 <Button Content="Test Task sau 2 phút" Click="TestTaskButton_OnClick"/>

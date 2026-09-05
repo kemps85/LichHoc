@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace IuhSchedule.Core.Themes;
 
@@ -88,6 +89,7 @@ public sealed record UiThemeDefinition
     public double AppOpacity { get; init; } = 0.94d;
     public double CalendarOpacity { get; init; } = 0.74d;
     public double CardOpacity { get; init; } = 0.96d;
+    public double CalendarZoom { get; init; } = 1d;
     public double GridLineOpacity { get; init; } = 0.55d;
     public double CalendarOverlayOpacity { get; init; } = 0.06d;
     public double SidebarOpacity { get; init; } = 0.88d;
@@ -115,6 +117,7 @@ public sealed record UiThemeDefinition
             AppOpacity = Math.Clamp(AppOpacity, 0.45d, 1d),
             CalendarOpacity = Math.Clamp(CalendarOpacity, 0.35d, 1d),
             CardOpacity = Math.Clamp(CardOpacity, 0.45d, 1d),
+            CalendarZoom = Math.Clamp(CalendarZoom, 0.75d, 1.75d),
             GridLineOpacity = Math.Clamp(GridLineOpacity, 0.15d, 1d),
             CalendarOverlayOpacity = Math.Clamp(CalendarOverlayOpacity, 0d, 0.65d),
             SidebarOpacity = Math.Clamp(SidebarOpacity, 0.45d, 1d),
@@ -143,14 +146,95 @@ public sealed record UiThemeDefinition
         };
     }
 
+    public void Validate()
+    {
+        if (SchemaVersion is < 1 or > CurrentSchemaVersion)
+        {
+            throw new InvalidDataException($"Theme dùng schema không tương thích {SchemaVersion}; dữ liệu thô được giữ nguyên để khôi phục.");
+        }
+
+        if (!Enum.IsDefined(BackgroundKind)
+            || !Enum.IsDefined(BackgroundFitMode)
+            || !Enum.IsDefined(SidebarMode))
+        {
+            throw new InvalidDataException("Theme chứa enum không hợp lệ; dữ liệu thô được giữ nguyên để khôi phục.");
+        }
+
+        var numericValues = new[]
+        {
+            GradientAngle, BackgroundFocalX, BackgroundFocalY, BackgroundBlur,
+            BackgroundBrightness, BackgroundOverlayOpacity, AppOpacity,
+            CalendarOpacity, CardOpacity, GridLineOpacity, CalendarOverlayOpacity,
+            SidebarOpacity, SurfaceOpacity, CalendarZoom
+        };
+        if (numericValues.Any(value => !double.IsFinite(value)))
+        {
+            throw new InvalidDataException("Theme chứa số vô hạn hoặc NaN; dữ liệu thô được giữ nguyên để khôi phục.");
+        }
+
+        var colors = new List<string>
+        {
+            BackgroundOverlayColor,
+            AccentColor
+        };
+        if (BackgroundKind != ThemeBackgroundKind.Image)
+        {
+            colors.Add(BackgroundValue);
+            colors.Add(SecondaryBackgroundValue);
+        }
+
+        foreach (var color in colors)
+        {
+            if (!string.IsNullOrWhiteSpace(color)
+                && !Regex.IsMatch(color, "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$", RegexOptions.CultureInvariant))
+            {
+                throw new InvalidDataException($"Mã màu theme không hợp lệ: {color}");
+            }
+        }
+
+        foreach (var layer in Layers ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(layer.Name) || string.IsNullOrWhiteSpace(layer.AssetPath))
+            {
+                throw new InvalidDataException("Layer theme thiếu tên hoặc asset.");
+            }
+
+            if (!Enum.IsDefined(layer.Placement) || !Enum.IsDefined(layer.AnchorMode))
+            {
+                throw new InvalidDataException($"Layer theme chứa enum không hợp lệ: {layer.Name}");
+            }
+
+            if (!double.IsFinite(layer.X) || !double.IsFinite(layer.Y)
+                || !double.IsFinite(layer.Width) || !double.IsFinite(layer.Height)
+                || !double.IsFinite(layer.Rotation) || !double.IsFinite(layer.Opacity)
+                || !double.IsFinite(layer.CropLeft) || !double.IsFinite(layer.CropTop)
+                || !double.IsFinite(layer.CropRight) || !double.IsFinite(layer.CropBottom))
+            {
+                throw new InvalidDataException($"Layer theme không chứa được số vô hạn: {layer.Name}");
+            }
+
+            if (layer.Width is < 0.03d or > 1d || layer.Height is < 0.03d or > 1d
+                || layer.Opacity is < 0d or > 1d
+                || layer.CropLeft is < 0d or > 1d || layer.CropTop is < 0d or > 1d
+                || layer.CropRight is < 0d or > 1d || layer.CropBottom is < 0d or > 1d
+                || layer.CropLeft + layer.CropRight >= 1d
+                || layer.CropTop + layer.CropBottom >= 1d)
+            {
+                throw new InvalidDataException($"Geometry layer theme không hợp lệ: {layer.Name}");
+            }
+        }
+    }
+
     public static UiThemeDefinition FromJson(string json)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(json);
         var theme = JsonSerializer.Deserialize<UiThemeDefinition>(json)
                     ?? throw new InvalidDataException("Theme không hợp lệ.");
         using var document = JsonDocument.Parse(json);
-        return document.RootElement.TryGetProperty(nameof(SchemaVersion), out _)
-            ? theme.Normalize()
-            : (theme with { SchemaVersion = 1 }).Normalize();
+        var versioned = document.RootElement.TryGetProperty(nameof(SchemaVersion), out _)
+            ? theme
+            : theme with { SchemaVersion = 1 };
+        versioned.Validate();
+        return versioned.Normalize();
     }
 }

@@ -150,9 +150,16 @@ public partial class ScheduleEditorWindow : Window
                 Notes = NotesText.Text.Trim(),
                 SourceKind = sourceKind,
                 IsUserModified = _original is not null,
+                SourceDocumentHash = _original?.SourceDocumentHash ?? string.Empty,
+                SourceEntryKey = _original?.SourceEntryKey ?? string.Empty,
+                SourcePage = _original?.SourcePage,
+                Confidence = _original?.Confidence ?? 1d,
                 OverridesMatchKey = _original?.SourceKind == ScheduleSourceKind.Pdf
                     ? _original.MatchKey
                     : _original?.OverridesMatchKey ?? string.Empty,
+                OverridesReconciliationKey = _original?.SourceKind == ScheduleSourceKind.Pdf
+                    ? _original.ReconciliationKey
+                    : _original?.OverridesReconciliationKey ?? string.Empty,
                 ReminderOffsets = [reminder.Value]
             });
         }

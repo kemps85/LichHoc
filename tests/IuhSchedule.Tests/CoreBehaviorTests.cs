@@ -1,5 +1,7 @@
 using IuhSchedule.Core.Changes;
+using IuhSchedule.Core.Importing;
 using IuhSchedule.Core.Models;
+using IuhSchedule.Core.Persistence;
 using IuhSchedule.Core.Scheduling;
 
 namespace IuhSchedule.Tests;
@@ -48,6 +50,28 @@ public sealed class CoreBehaviorTests
     }
 
     [Fact]
+    public void DiffKeepsDifferentGroupsAtTheSameExamSlotAsSeparateEvents()
+    {
+        var start = new DateTimeOffset(2026, 9, 27, 10, 0, 0, TimeSpan.FromHours(7));
+        var groupA = Event(start, "X12.03", ScheduleSourceKind.Pdf) with
+        {
+            Type = ScheduleEventType.Exam,
+            Group = "X12.03"
+        };
+        var groupB = groupA with
+        {
+            Id = Guid.NewGuid(),
+            Room = "X12.04",
+            Group = "X12.04"
+        };
+
+        var changes = ScheduleDiffService.Compare([], [groupA, groupB]);
+
+        Assert.Equal(2, changes.Count(change => change.Kind == ScheduleChangeKind.Added));
+        Assert.DoesNotContain(changes, change => change.Kind == ScheduleChangeKind.Conflict);
+    }
+
+    [Fact]
     public void DiffRecognizesSingleSessionTimeChange()
     {
         var start = new DateTimeOffset(2026, 8, 24, 9, 10, 0, TimeSpan.FromHours(7));
@@ -73,6 +97,50 @@ public sealed class CoreBehaviorTests
                 new DateOnly(2026, 9, 14)
             ],
             dates);
+    }
+
+    [Fact]
+    public void ImportPreviewRequiresWarningAcknowledgementAndBlocksErrors()
+    {
+        var scheduleEvent = Event(
+            new DateTimeOffset(2026, 8, 24, 9, 10, 0, TimeSpan.FromHours(7)),
+            "A1",
+            ScheduleSourceKind.Pdf);
+        var warningPreview = new ImportPreview(
+            new ImportResult(
+                "test-parser",
+                "warning-hash",
+                [scheduleEvent],
+                [new ImportIssue(ImportIssueSeverity.Warning, "ROW_REVIEW", "Cần kiểm tra hàng")],
+                TimeSpan.Zero),
+            [],
+            false);
+        var errorPreview = warningPreview with
+        {
+            Import = warningPreview.Import with
+            {
+                Issues = [new ImportIssue(ImportIssueSeverity.Error, "BAD_PDF", "PDF lỗi")]
+            }
+        };
+
+        Assert.True(warningPreview.CanApply);
+        Assert.True(warningPreview.RequiresWarningAcknowledgement);
+        Assert.False(errorPreview.CanApply);
+        Assert.False(errorPreview.RequiresWarningAcknowledgement);
+
+        var conflictPreview = warningPreview with
+        {
+            Changes =
+            [
+                new ScheduleChange(
+                    ScheduleChangeKind.Conflict,
+                    scheduleEvent,
+                    scheduleEvent with { Id = Guid.NewGuid() },
+                    ["Có nhiều buổi trùng slot"])
+            ]
+        };
+        Assert.True(conflictPreview.HasBlockingIssues);
+        Assert.False(conflictPreview.CanApply);
     }
 
     private static ScheduleEvent Event(DateTimeOffset start, string room, ScheduleSourceKind source) => new()

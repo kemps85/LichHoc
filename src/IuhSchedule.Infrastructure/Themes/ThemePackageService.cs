@@ -18,6 +18,8 @@ public static class ThemePackageService
         ArgumentException.ThrowIfNullOrWhiteSpace(packagePath);
         var fullPath = Path.GetFullPath(packagePath);
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+        theme.Validate();
+        ValidateThemeAssets(theme);
         var assetEntries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         string PackageAsset(string path)
@@ -37,21 +39,33 @@ public static class ThemePackageService
             Layers = theme.Layers.Select(layer => layer with { AssetPath = PackageAsset(layer.AssetPath) }).ToArray()
         };
 
-        await using var stream = new FileStream(fullPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 81920, useAsync: true);
-        using var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
-        var manifestEntry = archive.CreateEntry("theme.json", CompressionLevel.Optimal);
-        await using (var manifestStream = manifestEntry.Open())
+        var temporaryPath = fullPath + $".{Guid.NewGuid():N}.staged";
+        try
         {
-            await JsonSerializer.SerializeAsync(manifestStream, packagedTheme, JsonOptions, cancellationToken).ConfigureAwait(false);
-        }
+            await using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, useAsync: true))
+            using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: false))
+            {
+                var manifestEntry = archive.CreateEntry("theme.json", CompressionLevel.Optimal);
+                await using (var manifestStream = manifestEntry.Open())
+                {
+                    await JsonSerializer.SerializeAsync(manifestStream, packagedTheme, JsonOptions, cancellationToken).ConfigureAwait(false);
+                }
 
-        foreach (var pair in assetEntries)
+                foreach (var pair in assetEntries)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var entry = archive.CreateEntry(pair.Value, CompressionLevel.Optimal);
+                    await using var source = new FileStream(pair.Key, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
+                    await using var destination = entry.Open();
+                    await source.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            File.Move(temporaryPath, fullPath, overwrite: true);
+        }
+        finally
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var entry = archive.CreateEntry(pair.Value, CompressionLevel.Optimal);
-            await using var source = new FileStream(pair.Key, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
-            await using var destination = entry.Open();
-            await source.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
+            if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
         }
     }
 
@@ -67,9 +81,20 @@ public static class ThemePackageService
         try
         {
             using var archive = ZipFile.OpenRead(packagePath);
-            if (archive.Entries.Sum(entry => entry.Length) > MaximumPackageBytes)
+            if (archive.Entries.Any(entry => entry.Length > MaximumPackageBytes)
+                || archive.Entries.Sum(entry => entry.Length) > MaximumPackageBytes)
             {
                 throw new InvalidDataException("Theme lớn hơn giới hạn 100 MB.");
+            }
+
+            foreach (var entry in archive.Entries)
+            {
+                var isManifest = string.Equals(entry.FullName, "theme.json", StringComparison.Ordinal);
+                var isAsset = entry.FullName.StartsWith("assets/", StringComparison.Ordinal);
+                if (!isManifest && !isAsset)
+                {
+                    throw new InvalidDataException($"Theme chứa entry ngoài phạm vi cho phép: {entry.FullName}.");
+                }
             }
 
             var manifestEntry = archive.GetEntry("theme.json")
@@ -128,5 +153,24 @@ public static class ThemePackageService
         }
 
         return destination;
+    }
+
+    private static void ValidateThemeAssets(UiThemeDefinition theme)
+    {
+        var paths = theme.Layers.Select(layer => layer.AssetPath)
+            .Append(theme.BackgroundKind == ThemeBackgroundKind.Image ? theme.BackgroundValue : string.Empty)
+            .Where(path => !string.IsNullOrWhiteSpace(path));
+        foreach (var path in paths)
+        {
+            if (!File.Exists(path))
+            {
+                throw new FileNotFoundException($"Không tìm thấy asset theme: {path}", path);
+            }
+
+            if (new FileInfo(path).Length > MaximumPackageBytes)
+            {
+                throw new InvalidDataException($"Asset theme quá lớn: {path}");
+            }
+        }
     }
 }

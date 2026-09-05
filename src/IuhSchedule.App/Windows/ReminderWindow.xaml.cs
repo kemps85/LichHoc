@@ -1,11 +1,14 @@
 using System.Media;
 using System.Windows;
+using System.Windows.Threading;
 using IuhSchedule.Core.Models;
 
 namespace IuhSchedule.App.Windows;
 
 public partial class ReminderWindow : Window
 {
+    private readonly DispatcherTimer _alarmTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+
     public ReminderWindow(ScheduleEvent? scheduleEvent, bool isTest = false)
     {
         InitializeComponent();
@@ -30,8 +33,16 @@ public partial class ReminderWindow : Window
             };
         }
 
-        Loaded += (_, _) => SystemSounds.Exclamation.Play();
+        _alarmTimer.Tick += (_, _) => PlayAlarmTone();
+        Loaded += (_, _) =>
+        {
+            PlayAlarmTone();
+            _alarmTimer.Start();
+        };
+        Closed += (_, _) => _alarmTimer.Stop();
     }
 
     private void CloseButton_OnClick(object sender, RoutedEventArgs e) => Close();
+
+    private static void PlayAlarmTone() => SystemSounds.Exclamation.Play();
 }
